@@ -1,0 +1,94 @@
+"""Application exceptions and the handlers that render them in the standard envelope."""
+
+import logging
+from typing import Any
+
+from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.core.responses import FieldError, error_response
+
+logger = logging.getLogger(__name__)
+
+
+class AppException(Exception):  # noqa: N818 - project-wide base name
+    """Base for all expected, client-facing errors raised from the service layer."""
+
+    status_code: int = status.HTTP_400_BAD_REQUEST
+    default_message: str = "Bad request"
+
+    def __init__(
+        self,
+        message: str | None = None,
+        data: Any = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        self.message = message or self.default_message
+        self.data = data
+        self.headers = headers
+        super().__init__(self.message)
+
+
+class BadRequestError(AppException):
+    pass
+
+
+class UnauthorizedError(AppException):
+    status_code = status.HTTP_401_UNAUTHORIZED
+    default_message = "Authentication required"
+
+    def __init__(self, message: str | None = None, data: Any = None) -> None:
+        super().__init__(message, data, headers={"WWW-Authenticate": "Bearer"})
+
+
+class ForbiddenError(AppException):
+    status_code = status.HTTP_403_FORBIDDEN
+    default_message = "You do not have permission to perform this action"
+
+
+class NotFoundError(AppException):
+    status_code = status.HTTP_404_NOT_FOUND
+    default_message = "Resource not found"
+
+
+class ConflictError(AppException):
+    status_code = status.HTTP_409_CONFLICT
+    default_message = "Resource already exists"
+
+
+def _field_name(loc: tuple[int | str, ...]) -> str:
+    parts = loc[1:] if len(loc) > 1 else loc
+    return ".".join(str(p) for p in parts)
+
+
+async def _app_exception_handler(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, AppException)  # noqa: S101
+    return error_response(exc.message, exc.status_code, exc.data, exc.headers)
+
+
+async def _http_exception_handler(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, StarletteHTTPException)  # noqa: S101
+    message = exc.detail if isinstance(exc.detail, str) else "Request failed"
+    return error_response(message, exc.status_code, headers=getattr(exc, "headers", None))
+
+
+async def _validation_exception_handler(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, RequestValidationError)  # noqa: S101
+    errors = [
+        FieldError(field=_field_name(tuple(err["loc"])), message=err["msg"]) for err in exc.errors()
+    ]
+    return error_response("Validation failed", status.HTTP_422_UNPROCESSABLE_CONTENT, data=errors)
+
+
+async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
+    return error_response("An unexpected error occurred", status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+def register_exception_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(AppException, _app_exception_handler)
+    app.add_exception_handler(StarletteHTTPException, _http_exception_handler)
+    app.add_exception_handler(RequestValidationError, _validation_exception_handler)
+    app.add_exception_handler(Exception, _unhandled_exception_handler)
