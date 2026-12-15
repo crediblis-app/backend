@@ -11,25 +11,138 @@ concurrency:
 permissions:
   contents: read
 
-jobs:
-  test:
-    name: Lint, type-check & test
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      # Tests and migration checks run against SQLite; no Postgres service needed.
-      DATABASE_URL: sqlite+aiosqlite:///./ci.db
-      JWT_SECRET_KEY: ci-only-secret-key-not-used-in-any-real-environment
+env:
+  PYTHON_VERSION: "3.12"
+  DATABASE_URL: sqlite+aiosqlite:///./ci.db
+  JWT_SECRET_KEY: ci-only-secret-key-not-used-in-any-real-environment
 
+# Job graph:
+#
+#   classify-changes ─┬─> python-environment ─> lint-and-type-check ─> unit-tests
+#                     │            └───────────────────────────────────────┘
+#                     └─> pre-commit
+#   secret-scan  (independent; always runs)
+#   ci-result    (waits for everything; the single check to require in branch protection)
+
+jobs:
+  classify-changes:
+    name: Classify changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # paths-filter lists the PR's files through the API
+    outputs:
+      python: ${{ steps.filter.outputs.python }}
     steps:
-      - name: Check out code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+
+      - name: Detect what the PR touches
+        id: filter
+        uses: dorny/paths-filter@v4
+        with:
+          filters: |
+            python:
+              - 'app/**'
+              - 'tests/**'
+              - 'migrations/**'
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - 'alembic.ini'
+              - '.github/workflows/ci.yml'
+
+  python-environment:
+    name: Python environment
+    needs: classify-changes
+    if: needs.classify-changes.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          cache-python: true
+
+      - name: Install dependencies (fails if uv.lock is out of date)
+        run: uv sync --locked
+
+      - name: Check the app imports
+        run: uv run python -c "import app.main"
+
+  secret-scan:
+    name: Private key & secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            | tar -xz -C /usr/local/bin gitleaks
+          gitleaks version
+
+      - name: Scan the PR's commits
+        run: >
+          gitleaks git --redact --verbose --no-banner
+          --log-opts="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+
+  pre-commit:
+    name: Pre-commit hooks
+    needs: classify-changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Covered by other jobs: ruff and mypy by lint-and-type-check, the lock file by
+      # python-environment. That leaves the file-hygiene hooks, which run on every PR.
+      SKIP: ruff-format,ruff-check,mypy,uv-lock-check
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # needed to diff the PR against its base
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Cache pre-commit hook environments
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+
+      - name: Run hooks on the files this PR changes
+        run: >
+          uvx pre-commit run --show-diff-on-failure --color=always
+          --from-ref ${{ github.event.pull_request.base.sha }}
+          --to-ref ${{ github.event.pull_request.head.sha }}
+
+  lint-and-type-check:
+    name: Lint & type check
+    needs: python-environment
+    if: always() && needs.python-environment.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
 
       - name: Set up uv and Python
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v10.4.2
         with:
-          python-version: "3.12"
+          python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: true
+          cache-dependency-glob: uv.lock
+          cache-python: true
+          save-cache: false
 
       - name: Install dependencies
         run: uv sync --locked
@@ -38,10 +151,31 @@ jobs:
         run: uv run ruff format --check .
 
       - name: Lint
-        run: uv run ruff check .
+        run: uv run ruff check --output-format=github .
 
       - name: Type-check
         run: uv run mypy app
+
+  unit-tests:
+    name: Unit tests
+    needs: [python-environment, lint-and-type-check]
+    if: always() && needs.python-environment.result == 'success' && needs.lint-and-type-check.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          cache-python: true
+          save-cache: false
+
+      - name: Install dependencies
+        run: uv sync --locked
 
       - name: Verify migrations apply and match the models
         run: |
@@ -51,3 +185,26 @@ jobs:
 
       - name: Run tests
         run: uv run pytest -v
+
+  # Python jobs are skipped when a PR touches no Python code, and branch protection treats a
+  # skipped required check as "pending" forever. This job always runs and passes only if
+  # nothing failed, so it is the one check to require on main.
+  ci-result:
+    name: CI result
+    if: always()
+    needs:
+      - classify-changes
+      - python-environment
+      - secret-scan
+      - pre-commit
+      - lint-and-type-check
+      - unit-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Fail if any job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: |
+          echo "One or more CI jobs failed or were cancelled."
+          exit 1
+      - run: echo "All CI jobs passed or were skipped as not needed."

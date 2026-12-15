@@ -4,7 +4,10 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from app.core.responses import ApiResponse, success_response
+from app.modules.access.router import router as access_router
+from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
+from app.modules.locations.router import router as locations_router
 from app.modules.users.router import router as users_router
 
 api_router = APIRouter()
@@ -17,3 +20,6 @@ async def health() -> JSONResponse:
 
 api_router.include_router(auth_router)
 api_router.include_router(users_router)
+api_router.include_router(locations_router)
+api_router.include_router(access_router)
+api_router.include_router(audit_router)

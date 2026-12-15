@@ -36,3 +36,23 @@ class UserRead(BaseModel):
     role: UserRole
     is_active: bool
     created_at: datetime
+
+
+class UserSummary(BaseModel):
+    """Minimal user reference embedded in other resources."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    first_name: str
+    last_name: str
+    email: EmailStr
+
+
+class AdminRead(UserRead):
+    can_view_clinical_records: bool
+    last_login_at: datetime | None
+
+
+class AdminStatusUpdate(BaseModel):
+    is_active: bool

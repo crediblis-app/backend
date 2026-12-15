@@ -20,6 +20,7 @@ from sqlalchemy.pool import StaticPool
 from app.core.database import get_db
 from app.main import app
 from app.models import Base
+from app.modules.locations.models import State
 from app.modules.users import service as users_service
 from app.modules.users.models import User, UserRole
 from app.modules.users.schemas import UserCreate
@@ -78,6 +79,22 @@ async def make_user(
             return await users_service.create_user(
                 db, UserCreate(**user_payload(**overrides)), role
             )
+
+    return _make
+
+
+@pytest_asyncio.fixture
+async def make_state(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> Callable[[str], Awaitable[int]]:
+    """Create a state (with no LGAs) and return its id."""
+
+    async def _make(name: str) -> int:
+        async with session_factory() as db:
+            state = State(name=name)
+            db.add(state)
+            await db.commit()
+            return state.id
 
     return _make
 
