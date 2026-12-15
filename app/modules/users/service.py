@@ -7,6 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.security import hash_password
+from app.modules.audit import service as audit
+from app.modules.audit.models import AuditAction
 from app.modules.users.models import User, UserRole
 from app.modules.users.schemas import UserCreate, UserUpdate
 
@@ -51,7 +53,14 @@ async def _ensure_unique(
             )
 
 
-async def create_user(db: AsyncSession, data: UserCreate, role: UserRole) -> User:
+async def create_user(
+    db: AsyncSession,
+    data: UserCreate,
+    role: UserRole,
+    *,
+    actor_id: uuid.UUID | None = None,
+) -> User:
+    """Create a user. Pass `actor_id` when someone else creates the account (it is audited)."""
     await _ensure_unique(db, email=data.email, phone_number=data.phone_number)
     user = User(
         email=normalize_email(data.email),
@@ -62,6 +71,16 @@ async def create_user(db: AsyncSession, data: UserCreate, role: UserRole) -> Use
         role=role,
     )
     db.add(user)
+    await db.flush()
+    if actor_id is not None:
+        audit.record(
+            db,
+            actor_id=actor_id,
+            action=AuditAction.USER_CREATED,
+            entity_type="user",
+            entity_id=user.id,
+            details={"role": role.value},
+        )
     await db.commit()
     await db.refresh(user)
     return user
@@ -80,3 +99,29 @@ async def update_user(db: AsyncSession, user: User, data: UserUpdate) -> User:
 async def list_by_role(db: AsyncSession, role: UserRole) -> list[User]:
     result = await db.execute(select(User).where(User.role == role).order_by(User.created_at))
     return list(result.scalars())
+
+
+async def get_admin(db: AsyncSession, admin_id: uuid.UUID) -> User:
+    user = await db.get(User, admin_id)
+    if user is None or user.role is not UserRole.ADMIN:
+        raise NotFoundError("Admin not found")
+    return user
+
+
+async def set_active(db: AsyncSession, user: User, *, is_active: bool, actor_id: uuid.UUID) -> User:
+    """Activate or deactivate an account. Deactivating revokes all of its tokens immediately."""
+    if user.is_active == is_active:
+        return user
+    user.is_active = is_active
+    if not is_active:
+        user.token_version += 1
+    audit.record(
+        db,
+        actor_id=actor_id,
+        action=AuditAction.USER_ACTIVATED if is_active else AuditAction.USER_DEACTIVATED,
+        entity_type="user",
+        entity_id=user.id,
+    )
+    await db.commit()
+    await db.refresh(user)
+    return user

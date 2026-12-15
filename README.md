@@ -11,6 +11,7 @@ uv sync                                   # install dependencies (incl. dev tool
 uv run pre-commit install                 # run lint/format/type checks on every commit
 cp .env.example .env                      # then fill in real values
 uv run alembic upgrade head               # create tables
+uv run python -m app.scripts.seed_locations   # load Nigerian states & LGAs (safe to re-run)
 uv run python -m app.scripts.create_director --email ... --phone ... --first-name ... --last-name ...
 uv run uvicorn app.main:app --reload      # http://localhost:8000/docs
 ```
@@ -66,6 +67,22 @@ tests/
 - JWT bearer tokens: a short-lived access token and a refresh token. `POST /auth/logout` revokes every
   token the user holds, using `token_version`.
 - Roles: `director` (superior admin), `admin`, `professional`, `patient`.
-  Protect routes with `Depends(require_roles(UserRole.X, ...))`.
+  Protect routes with `DirectorUser` / `AdminUser` from `app.core.deps`, or
+  `Depends(require_roles(UserRole.X, ...))` for other combinations.
 - Patients self-register through `/auth/register`. The Director creates admins.
   The Director account itself is created with the CLI script.
+
+### Access control
+- **State access:** an admin works only in states the Director has approved, either by
+  approving the admin's request or by granting states directly (several at once through
+  `POST /access/admins/{id}/states`). An admin can cover any number of states. Once a state is
+  approved, the admin can do all their duties in it. The Director has access to every state.
+- **Clinical records:** only the Director and admins with `can_view_clinical_records` can read them.
+- Enforce both with the helpers in `app.modules.access.service`. Never write your own checks:
+  - `await ensure_state_access(db, user, state_id)` raises 403 if the user can't act in that state.
+  - `await accessible_state_ids(db, user)` returns the allowed state ids for filtering lists
+    (`None` means all states).
+  - `ensure_clinical_access(user)` raises 403 unless the user may read clinical records.
+- **Audit:** call `audit.record(...)` (`app.modules.audit.service`) for every sensitive action,
+  before the commit, so the log entry and the change are saved together.
+- **Lists:** paginate with `PageParams` / `Page` / `paginate` from `app.core.pagination`.
