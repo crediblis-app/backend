@@ -67,7 +67,8 @@ tests/
 - JWT bearer tokens: a short-lived access token and a refresh token. `POST /auth/logout` revokes every
   token the user holds, using `token_version`.
 - Roles: `director` (superior admin), `admin`, `professional`, `patient`.
-  Protect routes with `DirectorUser` / `AdminUser` from `app.core.deps`, or
+  Protect routes with `DirectorUser` / `AdminUser` / `StaffUser` (director or admin) from
+  `app.core.deps`, or
   `Depends(require_roles(UserRole.X, ...))` for other combinations.
 - Patients self-register through `/auth/register`. The Director creates admins.
   The Director account itself is created with the CLI script.
@@ -86,3 +87,19 @@ tests/
 - **Audit:** call `audit.record(...)` (`app.modules.audit.service`) for every sensitive action,
   before the commit, so the log entry and the change are saved together.
 - **Lists:** paginate with `PageParams` / `Page` / `paginate` from `app.core.pagination`.
+
+### Public content
+- **URLs:** public pages are read by slug (`/services/{slug}`, `/health-hub/articles/{slug}`).
+  Staff screens live under `/manage/...` and use ids, so a slug can never clash with a staff
+  route. Make slugs with `slugify` + `unique_slug` from `app.core.text`.
+- **Rich text:** HTML from editors (service descriptions, article bodies) is cleaned with
+  `sanitize_html` in the input schema, so stored HTML is always safe to render.
+- **Uploads:** `POST /media/images` (JPEG, PNG or WebP, up to `MAX_IMAGE_SIZE_MB`). The type is
+  read from the file's bytes, never from its name. Files go through the `Storage` interface in
+  `app.core.storage`: `STORAGE_BACKEND=local` writes to `MEDIA_ROOT` and the app serves it at
+  `/media` (development only); `STORAGE_BACKEND=s3` uploads to `S3_BUCKET`. Other tables
+  reference uploads by id (`image_id`, `cover_image_id`). Tests use a fake S3 (moto) and never
+  read `.env`.
+- **Health Hub:** articles start as drafts. Only the author or the Director can edit, publish,
+  unpublish or delete one, and only drafts can be deleted. An article's slug is fixed once it
+  has been published, so shared links never break.

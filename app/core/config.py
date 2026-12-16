@@ -1,14 +1,26 @@
-"""Application settings, loaded from environment variables / `.env`."""
+"""Application settings, loaded from environment variables / `.env`.
 
+Set `ENV_FILE` to read a different file, or to an empty string to read none (the tests do).
+"""
+
+import os
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.core.db_url import normalize_database_url
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=os.getenv("ENV_FILE", ".env") or None,
+        env_file_encoding="utf-8",
+        extra="ignore",
+        populate_by_name=True,  # Settings(s3_bucket=...) works as well as the env names
+        hide_input_in_errors=True,  # a bad setting must never print secrets from .env
+    )
 
     app_name: str = "Crediblis API"
     environment: Literal["local", "staging", "production"] = "local"
@@ -23,6 +35,47 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = 7
 
     cors_origins: list[str] = []
+
+    storage_backend: Literal["local", "s3"] = "local"
+    max_image_size_mb: int = Field(default=5, ge=1, le=20)
+
+    # "local": written to `media_root` and served by the app at `media_url_path`. Development only.
+    media_root: str = "media"
+    media_url_path: str = "/media"
+    media_base_url: str = "http://localhost:8000/media"
+
+    # "s3": AWS S3, or any S3-compatible service (Neon, Cloudflare R2, MinIO, ...) via the
+    # endpoint URL. The standard AWS variable names that providers hand out are accepted too.
+    s3_bucket: str | None = Field(
+        default=None, validation_alias=AliasChoices("S3_BUCKET", "AWS_S3_BUCKET", "BUCKET_NAME")
+    )
+    s3_region: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("S3_REGION", "AWS_REGION", "AWS_DEFAULT_REGION"),
+    )
+    s3_endpoint_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("S3_ENDPOINT_URL", "AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL"),
+    )
+
+    aws_access_key_id: str | None = None
+    aws_secret_access_key: SecretStr | None = None
+    # Public URL prefix for objects, e.g. a CDN domain. Defaults to `<endpoint>/<bucket>` for
+    # S3-compatible services, or the bucket's own amazonaws.com URL on AWS.
+    s3_public_base_url: str | None = None
+
+    @field_validator("database_url")
+    @classmethod
+    def _asyncpg_url(cls, value: str) -> str:
+        return normalize_database_url(value)
+
+    @model_validator(mode="after")
+    def _check_storage(self) -> Self:
+        if self.storage_backend == "s3" and not (self.s3_bucket and self.s3_region):
+            raise ValueError("STORAGE_BACKEND=s3 needs S3_BUCKET and S3_REGION")
+        if bool(self.aws_access_key_id) != bool(self.aws_secret_access_key):
+            raise ValueError("Set both AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or neither")
+        return self
 
 
 @lru_cache

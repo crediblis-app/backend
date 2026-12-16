@@ -58,6 +58,16 @@ class ConflictError(AppException):
     default_message = "Resource already exists"
 
 
+class ContentTooLargeError(AppException):
+    status_code = status.HTTP_413_CONTENT_TOO_LARGE
+    default_message = "The uploaded file is too large"
+
+
+class UnsupportedMediaTypeError(AppException):
+    status_code = status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
+    default_message = "Unsupported file type"
+
+
 def _field_name(loc: tuple[int | str, ...]) -> str:
     parts = loc[1:] if len(loc) > 1 else loc
     return ".".join(str(p) for p in parts)

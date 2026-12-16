@@ -4,6 +4,7 @@ __pycache__/
 .env
 *.db
 *.sqlite3
+/media/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/

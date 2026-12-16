@@ -21,6 +21,11 @@ class AuditAction(StrEnum):
     STATE_ACCESS_GRANTED = "state_access.granted"
     CLINICAL_ACCESS_GRANTED = "clinical_access.granted"
     CLINICAL_ACCESS_REVOKED = "clinical_access.revoked"
+    SERVICE_CREATED = "service.created"
+    SERVICE_UPDATED = "service.updated"
+    ARTICLE_PUBLISHED = "article.published"
+    ARTICLE_UNPUBLISHED = "article.unpublished"
+    ARTICLE_DELETED = "article.deleted"
 
 
 class AuditLog(UUIDPrimaryKeyMixin, Base):

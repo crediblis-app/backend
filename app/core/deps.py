@@ -46,3 +46,5 @@ def require_roles(*roles: UserRole) -> Callable[[User], Awaitable[User]]:
 
 DirectorUser = Annotated[User, Depends(require_roles(UserRole.DIRECTOR))]
 AdminUser = Annotated[User, Depends(require_roles(UserRole.ADMIN))]
+# Director or admin: the platform's own staff.
+StaffUser = Annotated[User, Depends(require_roles(UserRole.DIRECTOR, UserRole.ADMIN))]
