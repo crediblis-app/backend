@@ -11,7 +11,9 @@ from app.modules.catalog.router import router as catalog_router
 from app.modules.enquiries.router import router as enquiries_router
 from app.modules.health_hub.router import router as health_hub_router
 from app.modules.locations.router import router as locations_router
+from app.modules.media.router import files_router
 from app.modules.media.router import router as media_router
+from app.modules.professionals.router import router as professionals_router
 from app.modules.users.router import router as users_router
 
 api_router = APIRouter()
@@ -28,6 +30,8 @@ api_router.include_router(locations_router)
 api_router.include_router(access_router)
 api_router.include_router(audit_router)
 api_router.include_router(media_router)
+api_router.include_router(files_router)
 api_router.include_router(catalog_router)
 api_router.include_router(health_hub_router)
 api_router.include_router(enquiries_router)
+api_router.include_router(professionals_router)

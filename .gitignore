@@ -5,6 +5,7 @@ __pycache__/
 *.db
 *.sqlite3
 /media/
+/media_private/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/

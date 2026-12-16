@@ -103,3 +103,16 @@ tests/
 - **Health Hub:** articles start as drafts. Only the author or the Director can edit, publish,
   unpublish or delete one, and only drafts can be deleted. An article's slug is fixed once it
   has been published, so shared links never break.
+
+### Professionals
+- Professionals register through `POST /professionals/register` (account and profile in one
+  step), sign in, and upload documents. A practising licence is required before verification.
+- Review: `pending` -> `verified` -> `approved`. Applications can also be `rejected` (the
+  professional fixes and resubmits) and approved professionals can be `suspended` and
+  reinstated. Only staff with access to the professional's state can review them; the Director
+  can review everywhere. Every decision is audited.
+- Profession, licence number and location are locked once verified.
+- Documents live in **private storage** (`app.core.storage.get_private_storage`). They are never
+  publicly readable; staff request a link that expires after `SIGNED_URL_EXPIRE_SECONDS`, and
+  every link handed out is audited.
+- Before referring a patient, use `professionals.service.get_operational` (approved and active).

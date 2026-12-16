@@ -64,6 +64,13 @@ class Settings(BaseSettings):
     # S3-compatible services, or the bucket's own amazonaws.com URL on AWS.
     s3_public_base_url: str | None = None
 
+    # Private files (professionals' licences and certificates), following `storage_backend`.
+    private_media_root: str = "media_private"
+    private_s3_bucket: str | None = None
+    api_base_url: str = "http://localhost:8000"
+    signed_url_expire_seconds: int = Field(default=300, ge=30, le=3600)
+    max_document_size_mb: int = Field(default=10, ge=1, le=50)
+
     @field_validator("database_url")
     @classmethod
     def _asyncpg_url(cls, value: str) -> str:
@@ -71,8 +78,13 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _check_storage(self) -> Self:
-        if self.storage_backend == "s3" and not (self.s3_bucket and self.s3_region):
-            raise ValueError("STORAGE_BACKEND=s3 needs S3_BUCKET and S3_REGION")
+        if self.storage_backend == "s3":
+            if not (self.s3_bucket and self.private_s3_bucket and self.s3_region):
+                raise ValueError(
+                    "STORAGE_BACKEND=s3 needs S3_BUCKET, PRIVATE_S3_BUCKET and S3_REGION"
+                )
+            if self.private_s3_bucket == self.s3_bucket:
+                raise ValueError("PRIVATE_S3_BUCKET must not be the public S3_BUCKET")
         if bool(self.aws_access_key_id) != bool(self.aws_secret_access_key):
             raise ValueError("Set both AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or neither")
         return self

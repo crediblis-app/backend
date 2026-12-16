@@ -59,8 +59,13 @@ async def create_user(
     role: UserRole,
     *,
     actor_id: uuid.UUID | None = None,
+    commit: bool = True,
 ) -> User:
-    """Create a user. Pass `actor_id` when someone else creates the account (it is audited)."""
+    """Create a user. Pass `actor_id` when someone else creates the account (it is audited).
+
+    With `commit=False` the user is only flushed, so the caller can save related rows (such as
+    a professional profile) in the same transaction.
+    """
     await _ensure_unique(db, email=data.email, phone_number=data.phone_number)
     user = User(
         email=normalize_email(data.email),
@@ -81,8 +86,9 @@ async def create_user(
             entity_id=user.id,
             details={"role": role.value},
         )
-    await db.commit()
-    await db.refresh(user)
+    if commit:
+        await db.commit()
+        await db.refresh(user)
     return user
 
 

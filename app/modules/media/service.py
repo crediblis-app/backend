@@ -26,6 +26,13 @@ def detect_image_type(data: bytes) -> tuple[str, str] | None:
     return None
 
 
+def detect_document_type(data: bytes) -> tuple[str, str] | None:
+    """Like `detect_image_type`, but also accepts PDF (scanned licences, certificates)."""
+    if data.startswith(b"%PDF-"):
+        return "application/pdf", "pdf"
+    return detect_image_type(data)
+
+
 async def upload_image(
     db: AsyncSession, storage: Storage, user: User, data: bytes, filename: str | None
 ) -> MediaFile:
