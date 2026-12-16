@@ -7,7 +7,11 @@ from app.core.responses import ApiResponse, success_response
 from app.modules.access.router import router as access_router
 from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
+from app.modules.catalog.router import router as catalog_router
+from app.modules.enquiries.router import router as enquiries_router
+from app.modules.health_hub.router import router as health_hub_router
 from app.modules.locations.router import router as locations_router
+from app.modules.media.router import router as media_router
 from app.modules.users.router import router as users_router
 
 api_router = APIRouter()
@@ -23,3 +27,7 @@ api_router.include_router(users_router)
 api_router.include_router(locations_router)
 api_router.include_router(access_router)
 api_router.include_router(audit_router)
+api_router.include_router(media_router)
+api_router.include_router(catalog_router)
+api_router.include_router(health_hub_router)
+api_router.include_router(enquiries_router)

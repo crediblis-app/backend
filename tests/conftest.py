@@ -1,6 +1,8 @@
 import os
 
 # Must be set before any `app` import, since settings are read at import time.
+# Tests never read the developer's .env (real database, S3 credentials, debug logging).
+os.environ["ENV_FILE"] = ""
 os.environ["JWT_SECRET_KEY"] = "test-secret-key-that-is-long-enough-for-hs256"
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"
 
@@ -109,3 +111,22 @@ async def login(client: AsyncClient) -> Callable[..., Awaitable[dict[str, str]]]
         return {"Authorization": f"Bearer {token}"}
 
     return _login
+
+
+@pytest_asyncio.fixture
+async def people(
+    make_user: Callable[..., Awaitable[User]], login: Callable[..., Awaitable[dict[str, str]]]
+) -> dict[str, Any]:
+    """A director, two admins and a patient, with an auth header each (`<name>_h`)."""
+    accounts = {
+        "director": (UserRole.DIRECTOR, "08000000101"),
+        "admin": (UserRole.ADMIN, "08000000102"),
+        "admin2": (UserRole.ADMIN, "08000000103"),
+        "patient": (UserRole.PATIENT, "08000000104"),
+    }
+    result: dict[str, Any] = {}
+    for name, (role, phone) in accounts.items():
+        email = f"{name}@example.com"
+        result[name] = await make_user(role, email=email, phone_number=phone)
+        result[f"{name}_h"] = await login(email)
+    return result
