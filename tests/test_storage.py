@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from typing import Any, Final
+from urllib.parse import parse_qs, urlparse
 
 import boto3
 import pytest
@@ -11,6 +12,7 @@ from app.core.db_url import engine_options, normalize_database_url
 from app.core.storage import LocalStorage, S3Storage, build_storage
 
 BUCKET = "crediblis-test-media"
+PRIVATE = "crediblis-test-private"
 REGION: Final = "eu-west-2"
 
 
@@ -48,13 +50,17 @@ def test_build_storage_from_settings(s3: Any) -> None:
     local = build_storage(_settings())
     assert isinstance(local, LocalStorage)
 
-    storage = build_storage(_settings(storage_backend="s3", s3_bucket=BUCKET, s3_region=REGION))
+    storage = build_storage(
+        _settings(
+            storage_backend="s3", s3_bucket=BUCKET, private_s3_bucket=PRIVATE, s3_region=REGION
+        )
+    )
     assert isinstance(storage, S3Storage)
     assert storage.url("a b.png") == f"https://{BUCKET}.s3.{REGION}.amazonaws.com/a%20b.png"
 
     neon = build_storage(
         _settings(
-            storage_backend="s3", s3_bucket=BUCKET, s3_region=REGION,
+            storage_backend="s3", s3_bucket=BUCKET, private_s3_bucket=PRIVATE, s3_region=REGION,
             s3_endpoint_url="https://br-x.storage.us-east-2.aws.neon.tech/",
         )
     )  # fmt: skip
@@ -62,7 +68,7 @@ def test_build_storage_from_settings(s3: Any) -> None:
 
     cdn = build_storage(
         _settings(
-            storage_backend="s3", s3_bucket=BUCKET, s3_region=REGION,
+            storage_backend="s3", s3_bucket=BUCKET, private_s3_bucket=PRIVATE, s3_region=REGION,
             s3_public_base_url="https://media.crediblis.example",
         )
     )  # fmt: skip
@@ -74,6 +80,7 @@ def test_standard_aws_variable_names_are_accepted(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("AWS_ENDPOINT_URL_S3", "https://storage.example.com")
     monkeypatch.setenv("AWS_REGION", REGION)
     monkeypatch.setenv("BUCKET_NAME", BUCKET)
+    monkeypatch.setenv("PRIVATE_S3_BUCKET", PRIVATE)
     config = _settings(storage_backend="s3")
     assert (config.s3_endpoint_url, config.s3_region, config.s3_bucket) == (
         "https://storage.example.com", REGION, BUCKET,
@@ -104,3 +111,40 @@ def test_provider_database_urls_are_converted_for_asyncpg() -> None:
     assert normalize_database_url("postgres://u:p@h/db") == "postgresql+asyncpg://u:p@h/db"
     assert normalize_database_url("sqlite+aiosqlite://") == "sqlite+aiosqlite://"
     assert engine_options("postgresql+asyncpg://u:p@direct-host/db") == {}
+
+
+async def test_private_s3_storage_uses_signed_links(s3: Any) -> None:
+    from app.core.storage import build_private_storage
+
+    private_bucket = PRIVATE
+    s3.create_bucket(
+        Bucket=private_bucket, CreateBucketConfiguration={"LocationConstraint": REGION}
+    )
+    storage = build_private_storage(
+        _settings(
+            storage_backend="s3", s3_bucket=BUCKET, private_s3_bucket=private_bucket,
+            s3_region=REGION,
+            aws_access_key_id="testing", aws_secret_access_key="testing",
+        )
+    )  # fmt: skip
+    assert isinstance(storage, S3Storage)
+
+    await storage.save("professionals/p1/licence.pdf", b"%PDF-1.7", "application/pdf")
+    stored = s3.head_object(Bucket=private_bucket, Key="professionals/p1/licence.pdf")
+    assert stored["CacheControl"] == "private, no-store"
+
+    url = storage.signed_url("professionals/p1/licence.pdf", filename="licence.pdf", expires_in=60)
+    query = parse_qs(urlparse(url).query)
+    assert urlparse(url).path.endswith("/professionals/p1/licence.pdf")
+    assert query["X-Amz-Expires"] == ["60"]
+    assert query["X-Amz-Signature"]
+    assert query["response-content-disposition"] == ['inline; filename="licence.pdf"']
+
+
+def test_private_storage_settings_are_validated() -> None:
+    with pytest.raises(ValidationError, match="PRIVATE_S3_BUCKET"):
+        _settings(storage_backend="s3", s3_bucket=BUCKET, s3_region=REGION)
+    with pytest.raises(ValidationError, match="must not be the public"):
+        _settings(
+            storage_backend="s3", s3_bucket=BUCKET, private_s3_bucket=BUCKET, s3_region=REGION,
+        )  # fmt: skip

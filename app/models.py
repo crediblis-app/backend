@@ -11,6 +11,7 @@ from app.modules.enquiries.models import Enquiry
 from app.modules.health_hub.models import Article, ArticleCategory
 from app.modules.locations.models import LGA, State
 from app.modules.media.models import MediaFile
+from app.modules.professionals.models import ProfessionalDocument, ProfessionalProfile
 from app.modules.users.models import User
 
 __all__ = [
@@ -22,6 +23,8 @@ __all__ = [
     "Base",
     "Enquiry",
     "MediaFile",
+    "ProfessionalDocument",
+    "ProfessionalProfile",
     "Service",
     "State",
     "User",

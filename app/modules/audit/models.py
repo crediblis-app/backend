@@ -26,6 +26,12 @@ class AuditAction(StrEnum):
     ARTICLE_PUBLISHED = "article.published"
     ARTICLE_UNPUBLISHED = "article.unpublished"
     ARTICLE_DELETED = "article.deleted"
+    PROFESSIONAL_VERIFIED = "professional.verified"
+    PROFESSIONAL_APPROVED = "professional.approved"
+    PROFESSIONAL_REJECTED = "professional.rejected"
+    PROFESSIONAL_SUSPENDED = "professional.suspended"
+    PROFESSIONAL_REINSTATED = "professional.reinstated"
+    PROFESSIONAL_DOCUMENT_VIEWED = "professional.document_viewed"
 
 
 class AuditLog(UUIDPrimaryKeyMixin, Base):
