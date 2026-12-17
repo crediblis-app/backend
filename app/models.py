@@ -6,6 +6,7 @@ Add each new module's models here.
 from app.core.database import Base
 from app.modules.access.models import AdminStateAccess
 from app.modules.audit.models import AuditLog
+from app.modules.bookings.models import Booking, Referral
 from app.modules.catalog.models import Service
 from app.modules.enquiries.models import Enquiry
 from app.modules.health_hub.models import Article, ArticleCategory
@@ -21,10 +22,12 @@ __all__ = [
     "ArticleCategory",
     "AuditLog",
     "Base",
+    "Booking",
     "Enquiry",
     "MediaFile",
     "ProfessionalDocument",
     "ProfessionalProfile",
+    "Referral",
     "Service",
     "State",
     "User",

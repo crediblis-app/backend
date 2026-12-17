@@ -96,6 +96,14 @@ class ProfessionalProfile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
     @property
+    def first_name(self) -> str:
+        return self.user.first_name
+
+    @property
+    def last_name(self) -> str:
+        return self.user.last_name
+
+    @property
     def is_operational(self) -> bool:
         """Can be referred patients: approved, and the account is active."""
         return self.status is ProfessionalStatus.APPROVED and self.user.is_active

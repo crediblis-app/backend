@@ -32,6 +32,12 @@ class AuditAction(StrEnum):
     PROFESSIONAL_SUSPENDED = "professional.suspended"
     PROFESSIONAL_REINSTATED = "professional.reinstated"
     PROFESSIONAL_DOCUMENT_VIEWED = "professional.document_viewed"
+    BOOKING_CREATED = "booking.created"
+    BOOKING_CANCELLED = "booking.cancelled"
+    BOOKING_REFERRED = "booking.referred"
+    REFERRAL_ACCEPTED = "referral.accepted"
+    REFERRAL_DECLINED = "referral.declined"
+    REFERRAL_WITHDRAWN = "referral.withdrawn"
 
 
 class AuditLog(UUIDPrimaryKeyMixin, Base):
