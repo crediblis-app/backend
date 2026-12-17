@@ -116,3 +116,18 @@ tests/
   publicly readable; staff request a link that expires after `SIGNED_URL_EXPIRE_SECONDS`, and
   every link handed out is audited.
 - Before referring a patient, use `professionals.service.get_operational` (approved and active).
+
+### Bookings and referrals
+- Patients (signed in) book with `POST /bookings`: a catalogue service and/or a complaint, plus
+  the details of the person who needs care. Each booking gets a reference such as `CR-7K3Q9X`.
+- Booking status: `pending` (waiting for a professional) -> `referred` (waiting for the
+  professional to answer) -> `awaiting_payment` (accepted). `cancelled` is possible at any of
+  these stages, by the patient or by staff.
+- Staff with access to the booking's **state** see it under `/manage/bookings`, set the fee
+  (`fee_kobo`, ₦1 = 100 kobo) and refer it to an approved professional in **any** state.
+- A booking has at most one active referral (enforced by a partial unique index). If the
+  professional declines, or staff withdraw the referral, the booking returns to `pending`. A
+  professional who declined can't be referred the same booking again. Referral history is kept.
+- Professionals answer under `/professionals/me/referrals`. They see the patient's phone number
+  and address only after accepting. Patients see their professional once one has accepted.
+- Every step is audited.
