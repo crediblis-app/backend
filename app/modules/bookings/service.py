@@ -263,6 +263,29 @@ async def withdraw_referral(
     return await _reload(db, booking.id)
 
 
+async def confirm_payment(
+    db: AsyncSession, staff: User, booking: Booking, note: str | None
+) -> Booking:
+    """Payment is taken outside the platform for now; staff confirm it here."""
+    if booking.status is not BookingStatus.AWAITING_PAYMENT:
+        raise ConflictError("Only bookings awaiting payment can be marked as paid")
+    booking.status = BookingStatus.PAID
+    booking.payment_confirmed_by_id = staff.id
+    booking.payment_confirmed_at = _now()
+    booking.payment_note = note
+    audit.record(
+        db,
+        actor_id=staff.id,
+        action=AuditAction.BOOKING_PAYMENT_CONFIRMED,
+        entity_type="booking",
+        entity_id=booking.id,
+        details={"fee_kobo": booking.fee_kobo, "note": note},
+    )
+    await db.commit()
+    # TODO(notifications): tell the professional they can go ahead with the consultation.
+    return await _reload(db, booking.id)
+
+
 async def cancel(db: AsyncSession, actor: User, booking: Booking, reason: str | None) -> Booking:
     """Cancel a booking that hasn't been paid for. Used by the patient and by staff."""
     if booking.status not in CANCELLABLE_STATUSES:

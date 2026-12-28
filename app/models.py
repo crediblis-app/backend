@@ -7,11 +7,14 @@ from app.core.database import Base
 from app.modules.access.models import AdminStateAccess
 from app.modules.audit.models import AuditLog
 from app.modules.bookings.models import Booking, Referral
+from app.modules.case_notes.models import CaseNote
 from app.modules.catalog.models import Service
 from app.modules.enquiries.models import Enquiry
+from app.modules.follow_ups.models import FollowUp
 from app.modules.health_hub.models import Article, ArticleCategory
 from app.modules.locations.models import LGA, State
 from app.modules.media.models import MediaFile
+from app.modules.payments.models import Payment
 from app.modules.professionals.models import ProfessionalDocument, ProfessionalProfile
 from app.modules.users.models import User
 
@@ -23,8 +26,11 @@ __all__ = [
     "AuditLog",
     "Base",
     "Booking",
+    "CaseNote",
     "Enquiry",
+    "FollowUp",
     "MediaFile",
+    "Payment",
     "ProfessionalDocument",
     "ProfessionalProfile",
     "Referral",

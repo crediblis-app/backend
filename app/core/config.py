@@ -60,8 +60,6 @@ class Settings(BaseSettings):
 
     aws_access_key_id: str | None = None
     aws_secret_access_key: SecretStr | None = None
-    # Public URL prefix for objects, e.g. a CDN domain. Defaults to `<endpoint>/<bucket>` for
-    # S3-compatible services, or the bucket's own amazonaws.com URL on AWS.
     s3_public_base_url: str | None = None
 
     # Private files (professionals' licences and certificates), following `storage_backend`.
@@ -70,6 +68,11 @@ class Settings(BaseSettings):
     api_base_url: str = "http://localhost:8000"
     signed_url_expire_seconds: int = Field(default=300, ge=30, le=3600)
     max_document_size_mb: int = Field(default=10, ge=1, le=50)
+
+    paystack_secret_key: SecretStr | None = None
+    paystack_base_url: str = "https://api.paystack.co"
+    paystack_callback_url: str | None = None
+    paystack_timeout_seconds: float = Field(default=15, gt=0, le=60)
 
     @field_validator("database_url")
     @classmethod

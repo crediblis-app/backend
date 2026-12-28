@@ -60,6 +60,12 @@ class ReasonRequest(BaseModel):
     reason: Reason
 
 
+class ConfirmPaymentRequest(BaseModel):
+    note: Note | None = Field(
+        default=None, description="How it was paid, e.g. bank transfer reference"
+    )
+
+
 # --------------------------------------------------------------------------- output
 
 
@@ -136,6 +142,9 @@ class StaffBookingRead(StaffBookingSummary):
     cancellation_reason: str | None
     cancelled_by_id: uuid.UUID | None
     cancelled_at: datetime | None
+    payment_confirmed_by_id: uuid.UUID | None
+    payment_confirmed_at: datetime | None
+    payment_note: str | None
     updated_at: datetime
 
 
@@ -149,6 +158,7 @@ class ProfessionalReferralRead(BaseModel):
     responded_at: datetime | None
     created_at: datetime
     booking_reference: str
+    booking_status: BookingStatus = Field(description="Consult once the booking is 'paid'")
     service: ServiceRef | None
     complaint: str | None
     full_name: str

@@ -1,4 +1,9 @@
-"""Aggregates every module router under the versioned API prefix."""
+"""Aggregates every module router under the versioned API prefix.
+
+`app.modules.payments` (Paystack) is implemented but deliberately not mounted: payment is
+currently handled outside the platform and staff confirm it on the booking. To switch online
+payment on, include `app.modules.payments.router` here (see the README).
+"""
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
@@ -8,8 +13,10 @@ from app.modules.access.router import router as access_router
 from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
 from app.modules.bookings.router import router as bookings_router
+from app.modules.case_notes.router import router as case_notes_router
 from app.modules.catalog.router import router as catalog_router
 from app.modules.enquiries.router import router as enquiries_router
+from app.modules.follow_ups.router import router as follow_ups_router
 from app.modules.health_hub.router import router as health_hub_router
 from app.modules.locations.router import router as locations_router
 from app.modules.media.router import files_router
@@ -37,3 +44,5 @@ api_router.include_router(health_hub_router)
 api_router.include_router(enquiries_router)
 api_router.include_router(professionals_router)
 api_router.include_router(bookings_router)
+api_router.include_router(case_notes_router)
+api_router.include_router(follow_ups_router)
