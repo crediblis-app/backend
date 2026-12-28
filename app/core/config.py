@@ -69,6 +69,10 @@ class Settings(BaseSettings):
     signed_url_expire_seconds: int = Field(default=300, ge=30, le=3600)
     max_document_size_mb: int = Field(default=10, ge=1, le=50)
 
+    # Share of the booking fee a professional earns when they complete a booking. Staff can
+    # adjust any single earning before it's paid.
+    professional_share_percent: int = Field(default=100, ge=0, le=100)
+
     paystack_secret_key: SecretStr | None = None
     paystack_base_url: str = "https://api.paystack.co"
     paystack_callback_url: str | None = None

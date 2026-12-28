@@ -21,6 +21,7 @@ from app.modules.bookings.models import Booking, BookingStatus, Referral, Referr
 from app.modules.case_notes.models import CaseNote, CaseNoteStatus
 from app.modules.case_notes.schemas import CaseNoteCreate, CaseNoteQuery, CaseNoteUpdate
 from app.modules.follow_ups import service as follow_ups_service
+from app.modules.payouts import service as payouts_service
 from app.modules.professionals.models import ProfessionalProfile
 from app.modules.users.models import User
 
@@ -70,6 +71,7 @@ async def submit(
     )
     db.add(note)
     booking.status = BookingStatus.COMPLETED
+    payouts_service.record_earning(db, booking, profile.id)
     try:
         await db.flush()
     except IntegrityError as exc:

@@ -149,6 +149,21 @@ tests/
   booking's state: schedule, reschedule, complete with an outcome, or cancel. Filter with
   `overdue=true` or `due_before`. Keep clinical findings in the case note, not the outcome.
 
+### Professional payouts
+- When a case note completes a booking, the professional earns `PROFESSIONAL_SHARE_PERCENT` of
+  the booking fee (default 100, rounded down to the kobo). Staff can change an unpaid earning's
+  amount, with a reason.
+- Professionals add the bank account they want to be paid into
+  (`PUT /professionals/me/payout-account`, 10-digit NUBAN). Every change is audited, with
+  only the last four digits on record. They see their earnings, a summary and their payouts.
+- Admins pay professionals **outside the platform** and record each payment with
+  `POST /manage/payouts`, listing the earnings it covers. Those earnings are locked while the
+  payout is recorded, so they can't be paid twice. Bank details used are copied onto the payout.
+  `GET /manage/payouts/balances` lists who is owed money, largest balance first.
+- A payout recorded by mistake can be voided; its earnings become unpaid again.
+- Scoping follows the **professional's** state (not the booking's), since cross-state referrals
+  are allowed. The Director sees all.
+
 ### Payments (Paystack) — implemented, not switched on
 - **Current setup:** patients pay outside the platform and staff confirm it with
   `POST /manage/bookings/{id}/confirm-payment`. The Paystack module (`app.modules.payments`)
