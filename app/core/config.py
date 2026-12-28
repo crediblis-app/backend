@@ -73,6 +73,23 @@ class Settings(BaseSettings):
     # adjust any single earning before it's paid.
     professional_share_percent: int = Field(default=100, ge=0, le=100)
 
+    # Notifications. In-app first; an email follows if the notification is still unread after
+    # the delay and the user hasn't been active since (some types email at once).
+    frontend_url: str = "http://localhost:3000"  # linked from emails
+    notification_email_delay_minutes: int = Field(default=15, ge=0, le=1440)
+    last_seen_interval_seconds: int = Field(default=60, ge=10, le=3600)
+
+    # Email: "console" logs messages (development); "smtp" works with any provider that
+    # offers SMTP (SES, Resend, Mailgun, SendGrid, Postmark, Brevo, Zoho, ...).
+    email_backend: Literal["console", "smtp"] = "console"
+    email_from: str = "Crediblis <no-reply@localhost>"
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_security: Literal["starttls", "ssl", "none"] = "starttls"
+    smtp_timeout_seconds: float = Field(default=15, gt=0, le=60)
+
     paystack_secret_key: SecretStr | None = None
     paystack_base_url: str = "https://api.paystack.co"
     paystack_callback_url: str | None = None
@@ -92,6 +109,8 @@ class Settings(BaseSettings):
                 )
             if self.private_s3_bucket == self.s3_bucket:
                 raise ValueError("PRIVATE_S3_BUCKET must not be the public S3_BUCKET")
+        if self.email_backend == "smtp" and not self.smtp_host:
+            raise ValueError("EMAIL_BACKEND=smtp needs SMTP_HOST")
         if bool(self.aws_access_key_id) != bool(self.aws_secret_access_key):
             raise ValueError("Set both AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or neither")
         return self

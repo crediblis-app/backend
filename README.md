@@ -164,6 +164,31 @@ tests/
 - Scoping follows the **professional's** state (not the booking's), since cross-state referrals
   are allowed. The Director sees all.
 
+### Notifications
+- **In-app first.** Events such as a new booking, a referral, payment confirmed, a case note
+  returned or a payout recorded create notifications in the same transaction as the change.
+  The frontend polls `GET /notifications/unread-count` every 30-60s for the bell badge, and
+  uses `GET /notifications`, `POST /notifications/{id}/read` and `POST /notifications/read-all`.
+- Staff notifications go to the admins approved for the booking's state (clinical access is
+  also required for case notes). If no admin covers the state, the Director gets them. Nobody
+  is notified about their own actions.
+- **Content rule:** titles and bodies carry booking references at most: never patient names,
+  complaints or anything clinical. They're copied into emails.
+- **Email fallback.** Each type has a policy (`app/modules/notifications/types.py`):
+  - `delayed` (most): emailed if still unread after `NOTIFICATION_EMAIL_DELAY_MINUTES` and the
+    user hasn't been active since (`users.last_seen_at`, updated by any signed-in request at
+    most once a minute; an open tab polling the badge counts as active);
+  - `immediate` (application approved or rejected, suspended, reinstated);
+  - `never`.
+  Several notifications become one email. Failed sends are retried up to 5 times.
+- Email goes through `app.core.email`: `EMAIL_BACKEND=console` logs messages; `smtp` works with
+  any SMTP provider. The sending domain needs SPF, DKIM and DMARC records, or mail lands in spam.
+- **Scheduled jobs** (cron or the host's scheduler; overlapping runs are safe):
+  ```bash
+  uv run python -m app.jobs notification-emails   # every minute
+  uv run python -m app.jobs follow-up-reminders   # daily, e.g. 07:00 Africa/Lagos
+  ```
+
 ### Payments (Paystack) — implemented, not switched on
 - **Current setup:** patients pay outside the platform and staff confirm it with
   `POST /manage/bookings/{id}/confirm-payment`. The Paystack module (`app.modules.payments`)

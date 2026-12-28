@@ -36,6 +36,9 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     token_version: Mapped[int] = mapped_column(Integer, default=0)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Last authenticated request (updated at most once a minute). Used to skip fallback emails
+    # for people who are active in the app.
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     can_view_clinical_records: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false()
     )

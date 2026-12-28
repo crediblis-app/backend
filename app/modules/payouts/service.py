@@ -19,6 +19,8 @@ from app.modules.access import service as access_service
 from app.modules.audit import service as audit
 from app.modules.audit.models import AuditAction
 from app.modules.bookings.models import Booking
+from app.modules.notifications import service as notifications
+from app.modules.notifications.types import NotificationType as N
 from app.modules.payouts.models import (
     EarningStatus,
     Payout,
@@ -326,8 +328,15 @@ async def record_payout(db: AsyncSession, staff: User, data: PayoutCreate) -> Pa
             "method": data.method.value,
         },
     )
+    notifications.notify(
+        db,
+        [professional.user_id],
+        N.PAYOUT_RECORDED,
+        f"Payout of ₦{payout.amount_kobo / 100:,.2f} recorded",
+        f"Paid on {payout.paid_on.isoformat()} by {data.method.value.replace('_', ' ')}.",
+        entity=("payout", payout.id),
+    )
     await db.commit()
-    # TODO(notifications): tell the professional a payout was recorded.
     return await _reload_payout(db, payout.id)
 
 

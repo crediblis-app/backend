@@ -1,12 +1,15 @@
 """Shared FastAPI dependencies: database session, current user and role guards."""
 
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.exceptions import ForbiddenError, UnauthorizedError
 from app.core.security import TokenType, decode_token
@@ -27,7 +30,26 @@ async def get_current_user(
     user = await db.get(User, payload.sub)
     if user is None or not user.is_active or user.token_version != payload.ver:
         raise UnauthorizedError("Invalid or revoked token")
+    await _touch_last_seen(db, user)
     return user
+
+
+async def _touch_last_seen(db: AsyncSession, user: User) -> None:
+    """Record activity, at most once per `LAST_SEEN_INTERVAL_SECONDS`."""
+    now = datetime.now(UTC)
+    seen = user.last_seen_at
+    if seen is not None:
+        seen = seen if seen.tzinfo else seen.replace(tzinfo=UTC)  # SQLite returns naive
+        if now - seen < timedelta(seconds=settings.last_seen_interval_seconds):
+            return
+    await db.execute(
+        update(User)
+        .where(User.id == user.id)
+        .values(last_seen_at=now, updated_at=User.updated_at)
+        .execution_options(synchronize_session=False)
+    )
+    await db.commit()
+    user.last_seen_at = now
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]

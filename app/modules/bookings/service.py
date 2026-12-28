@@ -36,6 +36,8 @@ from app.modules.bookings.schemas import (
 )
 from app.modules.catalog.models import Service
 from app.modules.locations.models import LGA
+from app.modules.notifications import service as notifications
+from app.modules.notifications.types import NotificationType as N
 from app.modules.professionals import service as professionals_service
 from app.modules.professionals.models import ProfessionalProfile, ProfessionalStatus
 from app.modules.users.models import User
@@ -96,8 +98,15 @@ async def create_booking(db: AsyncSession, patient: User, data: BookingCreate) -
         entity_id=booking.id,
         details={"reference": booking.reference, "state_id": booking.state_id},
     )
+    notifications.notify(
+        db,
+        await notifications.staff_for_state(db, booking.state_id),
+        N.BOOKING_CREATED,
+        f"New booking {booking.reference}",
+        "A patient is waiting to be matched with a professional.",
+        entity=("booking", booking.id),
+    )
     await db.commit()
-    # TODO(notifications): alert admins covering booking.state_id.
     return await _reload(db, booking.id)
 
 
@@ -226,8 +235,15 @@ async def refer(db: AsyncSession, staff: User, booking: Booking, data: ReferRequ
             "cross_state": professional.state_id != booking.state_id,
         },
     )
+    notifications.notify(
+        db,
+        [professional.user_id],
+        N.REFERRAL_RECEIVED,
+        f"New referral {booking.reference}",
+        "Please accept or decline it.",
+        entity=("referral", referral.id),
+    )
     await db.commit()
-    # TODO(notifications): tell the professional about the new referral.
     return await _reload(db, booking.id)
 
 
@@ -259,6 +275,14 @@ async def withdraw_referral(
         entity_id=active.id,
         details={"booking_id": str(booking.id), "reason": reason},
     )
+    notifications.notify(
+        db,
+        [active.professional.user_id],
+        N.REFERRAL_WITHDRAWN,
+        f"Referral {booking.reference} withdrawn",
+        "Our team has reassigned this booking. No action is needed.",
+        entity=("referral", active.id),
+    )
     await db.commit()
     return await _reload(db, booking.id)
 
@@ -281,8 +305,25 @@ async def confirm_payment(
         entity_id=booking.id,
         details={"fee_kobo": booking.fee_kobo, "note": note},
     )
+    accepted = booking.active_referral
+    if accepted is not None:
+        notifications.notify(
+            db,
+            [accepted.professional.user_id],
+            N.BOOKING_PAID,
+            f"Booking {booking.reference} is paid",
+            "You can go ahead with the consultation.",
+            entity=("referral", accepted.id),
+        )
+    notifications.notify(
+        db,
+        [booking.patient_id],
+        N.BOOKING_PAID,
+        f"Payment confirmed for booking {booking.reference}",
+        "Your professional will contact you to arrange the consultation.",
+        entity=("booking", booking.id),
+    )
     await db.commit()
-    # TODO(notifications): tell the professional they can go ahead with the consultation.
     return await _reload(db, booking.id)
 
 
@@ -290,6 +331,7 @@ async def cancel(db: AsyncSession, actor: User, booking: Booking, reason: str | 
     """Cancel a booking that hasn't been paid for. Used by the patient and by staff."""
     if booking.status not in CANCELLABLE_STATUSES:
         raise ConflictError("This booking can no longer be cancelled")
+    active = booking.active_referral
     _close_active_referral(booking, ReferralStatus.WITHDRAWN, "Booking cancelled")
     booking.status = BookingStatus.CANCELLED
     booking.cancelled_by_id = actor.id
@@ -302,6 +344,28 @@ async def cancel(db: AsyncSession, actor: User, booking: Booking, reason: str | 
         entity_type="booking",
         entity_id=booking.id,
         details={"by_role": actor.role.value, "reason": reason},
+    )
+    if active is not None:
+        notifications.notify(
+            db,
+            [active.professional.user_id],
+            N.BOOKING_CANCELLED,
+            f"Booking {booking.reference} was cancelled",
+            "No action is needed.",
+            entity=("referral", active.id),
+        )
+    others = (
+        await notifications.staff_for_state(db, booking.state_id)
+        if actor.id == booking.patient_id
+        else [booking.patient_id]
+    )
+    notifications.notify(
+        db,
+        others,
+        N.BOOKING_CANCELLED,
+        f"Booking {booking.reference} was cancelled",
+        entity=("booking", booking.id),
+        exclude=actor.id,
     )
     await db.commit()
     return await _reload(db, booking.id)
@@ -352,8 +416,24 @@ async def accept(db: AsyncSession, profile: ProfessionalProfile, referral: Refer
         entity_id=referral.id,
         details={"booking_id": str(referral.booking_id)},
     )
+    booking = referral.booking
+    notifications.notify(
+        db,
+        [booking.patient_id],
+        N.BOOKING_ACCEPTED,
+        f"A professional has accepted booking {booking.reference}",
+        "Next step: payment. Our team will contact you with the details.",
+        entity=("booking", booking.id),
+    )
+    notifications.notify(
+        db,
+        await notifications.staff_for_state(db, booking.state_id),
+        N.REFERRAL_ACCEPTED,
+        f"Referral accepted for booking {booking.reference}",
+        "The patient can now pay.",
+        entity=("booking", booking.id),
+    )
     await db.commit()
-    # TODO(notifications): ask the patient to pay.
     return await get_my_referral(db, profile, referral.id)
 
 
@@ -373,6 +453,13 @@ async def decline(
         entity_id=referral.id,
         details={"booking_id": str(referral.booking_id), "reason": reason},
     )
+    notifications.notify(
+        db,
+        await notifications.staff_for_state(db, referral.booking.state_id),
+        N.REFERRAL_DECLINED,
+        f"Referral declined for booking {referral.booking.reference}",
+        "Please refer the booking to another professional.",
+        entity=("booking", referral.booking_id),
+    )
     await db.commit()
-    # TODO(notifications): alert admins so they can refer someone else.
     return await get_my_referral(db, profile, referral.id)

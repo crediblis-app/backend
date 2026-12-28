@@ -115,6 +115,7 @@ async def update(
         raise BadRequestError("Nothing to update")
     if "due_on" in changes:
         _check_due(changes["due_on"])
+        follow_up.reminded_at = None  # remind again on the new date
     for field, value in changes.items():
         setattr(follow_up, field, value)
     audit.record(

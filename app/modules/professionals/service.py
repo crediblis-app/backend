@@ -29,6 +29,8 @@ from app.modules.auth.service import issue_tokens
 from app.modules.locations import service as locations_service
 from app.modules.locations.models import LGA
 from app.modules.media.service import detect_document_type
+from app.modules.notifications import service as notifications
+from app.modules.notifications.types import NotificationType as N
 from app.modules.professionals.models import (
     DocumentKind,
     ProfessionalDocument,
@@ -45,6 +47,35 @@ from app.modules.users.models import User, UserRole
 from app.modules.users.schemas import UserCreate
 
 ENTITY = "professional"
+
+# What the professional is told after each review decision: (type, title, body).
+_DECISION_NOTICES: dict[AuditAction, tuple[N, str, str | None]] = {
+    AuditAction.PROFESSIONAL_VERIFIED: (
+        N.APPLICATION_VERIFIED,
+        "Your application has been verified",
+        "We're completing the final checks.",
+    ),
+    AuditAction.PROFESSIONAL_APPROVED: (
+        N.APPLICATION_APPROVED,
+        "Your application has been approved",
+        "You can now receive referrals on Crediblis.",
+    ),
+    AuditAction.PROFESSIONAL_REJECTED: (
+        N.APPLICATION_REJECTED,
+        "Your application was not approved",
+        None,  # the reason is added below
+    ),
+    AuditAction.PROFESSIONAL_SUSPENDED: (
+        N.PROFESSIONAL_SUSPENDED,
+        "Your account has been suspended",
+        None,
+    ),
+    AuditAction.PROFESSIONAL_REINSTATED: (
+        N.PROFESSIONAL_REINSTATED,
+        "Your account has been reinstated",
+        "You can receive referrals again.",
+    ),
+}
 MAX_DOCUMENT_BYTES = settings.max_document_size_mb * 1024 * 1024
 MAX_DOCUMENTS = 10
 # Once an admin has checked these, only staff-assisted changes make sense.
@@ -102,9 +133,24 @@ async def register(
     profile_fields = data.model_dump(exclude=set(UserCreate.model_fields))
     profile = ProfessionalProfile(user_id=user.id, **profile_fields)
     db.add(profile)
+    await db.flush()
+    await _notify_new_application(db, profile, "New professional application")
     await db.commit()
     profile = await _reload(db, profile.id)
     return profile, issue_tokens(profile.user)
+
+
+async def _notify_new_application(
+    db: AsyncSession, profile: ProfessionalProfile, title: str
+) -> None:
+    notifications.notify(
+        db,
+        await notifications.staff_for_state(db, profile.state_id),
+        N.APPLICATION_RECEIVED,
+        title,
+        "Review it once the practising licence is uploaded.",
+        entity=(ENTITY, profile.id),
+    )
 
 
 async def get_my_profile(db: AsyncSession, user: User) -> ProfessionalProfile:
@@ -205,6 +251,7 @@ async def resubmit(db: AsyncSession, profile: ProfessionalProfile) -> Profession
         raise BadRequestError("Upload your practising licence before resubmitting")
     profile.status = ProfessionalStatus.PENDING
     profile.status_note = None
+    await _notify_new_application(db, profile, "Professional application resubmitted")
     await db.commit()
     return await _reload(db, profile.id)
 
@@ -293,6 +340,11 @@ async def _transition(
     audit.record(
         db, actor_id=staff.id, action=action, entity_type=ENTITY, entity_id=profile.id,
         details={"from": previous.value, "to": to.value, "reason": note},
+    )  # fmt: skip
+    kind, title, body = _DECISION_NOTICES[action]
+    notifications.notify(
+        db, [profile.user_id], kind, title, f"Reason: {note}"[:500] if note else body,
+        entity=(ENTITY, profile.id),
     )  # fmt: skip
     await db.commit()
     return await _reload(db, profile.id)
