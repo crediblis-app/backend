@@ -10,6 +10,7 @@ from datetime import UTC, date, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.clock import local_today
 from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
 from app.core.pagination import paginate
 from app.modules.access import service as access_service
@@ -22,7 +23,7 @@ from app.modules.users.models import User
 
 
 def _today() -> date:
-    return datetime.now(UTC).date()
+    return local_today()
 
 
 def _check_due(due_on: date) -> None:

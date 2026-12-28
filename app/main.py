@@ -1,3 +1,7 @@
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -7,8 +11,26 @@ from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
 
 
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Start the job scheduler inside the API when SCHEDULER_ENABLED=true."""
+    if not settings.scheduler_enabled:
+        yield
+        return
+    from app.jobs.scheduler import Scheduler, default_jobs
+
+    stop = asyncio.Event()
+    task = asyncio.create_task(Scheduler(default_jobs()).run(stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        await task
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
+        lifespan=lifespan,
         title=settings.app_name,
         version="0.1.0",
         openapi_url=f"{settings.api_v1_prefix}/openapi.json",

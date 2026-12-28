@@ -11,6 +11,7 @@ from datetime import UTC, date, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.clock import local_today
 from app.modules.follow_ups.models import FollowUp, FollowUpStatus
 from app.modules.notifications import service as notifications
 from app.modules.notifications.types import NotificationType
@@ -22,7 +23,7 @@ async def run_once(
     session_factory: async_sessionmaker[AsyncSession], *, today: date | None = None
 ) -> int:
     """Returns how many follow-ups were included in reminders."""
-    today = today or datetime.now(UTC).date()
+    today = today or local_today()
     async with session_factory() as db:
         due = list(
             await db.scalars(
