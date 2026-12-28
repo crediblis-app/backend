@@ -1,13 +1,14 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Query, UploadFile, status
 from fastapi.responses import JSONResponse
 
-from app.core.deps import DbSession, StaffUser, require_roles
+from app.core.deps import DbSession, Mailer, SessionFactory, StaffUser, require_roles
 from app.core.pagination import Page
 from app.core.responses import ApiResponse, success_response
 from app.core.storage import PrivateStorage, get_private_storage
+from app.modules.outbox import service as outbox
 from app.modules.professionals import service
 from app.modules.professionals.models import DocumentKind, ProfessionalProfile
 from app.modules.professionals.schemas import (
@@ -20,6 +21,7 @@ from app.modules.professionals.schemas import (
     ProfessionalUpdate,
     StatusReason,
 )
+from app.modules.security import rate_limit
 from app.modules.users.models import User, UserRole
 
 router = APIRouter(tags=["Professionals"])
@@ -39,14 +41,23 @@ def _read(profile: ProfessionalProfile) -> ProfessionalRead:
     "/professionals/register",
     response_model=ApiResponse[ProfessionalRegistered],
     status_code=status.HTTP_201_CREATED,
-    summary="Register as a healthcare professional (public)",
+    summary="Register as a healthcare professional; a verification code is emailed (public)",
+    dependencies=[Depends(rate_limit.per_ip(rate_limit.REGISTER))],
 )
-async def register(payload: ProfessionalRegister, db: DbSession) -> JSONResponse:
-    profile, tokens = await service.register(db, payload)
+async def register(
+    payload: ProfessionalRegister,
+    db: DbSession,
+    tasks: BackgroundTasks,
+    sessions: SessionFactory,
+    mailer: Mailer,
+) -> JSONResponse:
+    profile, tokens, emails = await service.register(db, payload)
+    outbox.deliver_soon(tasks, sessions, mailer, emails)
     result = ProfessionalRegistered(professional=_read(profile), tokens=tokens)
     return success_response(
         result,
-        "Registration successful. Upload your practising licence to complete your application.",
+        "Registration successful. Enter the code we've emailed you to verify your address, then "
+        "upload your practising licence to complete your application.",
         status.HTTP_201_CREATED,
     )
 

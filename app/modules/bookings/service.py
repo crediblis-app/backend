@@ -14,7 +14,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
+from app.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.core.pagination import paginate
 from app.modules.access import service as access_service
 from app.modules.audit import service as audit
@@ -74,6 +74,11 @@ async def _reload(db: AsyncSession, booking_id: uuid.UUID) -> Booking:
 
 
 async def create_booking(db: AsyncSession, patient: User, data: BookingCreate) -> Booking:
+    if not patient.email_verified:
+        raise ForbiddenError(
+            "Please verify your email address before booking",
+            data={"reason": "email_not_verified"},
+        )
     lga = await db.get(LGA, data.lga_id)
     if lga is None or lga.state_id != data.state_id:
         raise BadRequestError("Choose a valid state and LGA")

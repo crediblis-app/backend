@@ -7,12 +7,14 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.email import ConsoleEmailSender
 from app.core.exceptions import BadRequestError
 from app.core.storage import LocalPrivateStorage, get_private_storage
 from app.main import app
 from app.modules.locations.models import LGA, State
 from app.modules.professionals import service as professionals_service
 from app.modules.users.models import User
+from tests.conftest import emailed_code
 
 PDF = b"%PDF-1.7\n" + b"0" * 64
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
@@ -63,16 +65,22 @@ def _registration(places: dict[str, int], **overrides: Any) -> dict[str, Any]:
 
 
 async def _register(
-    client: AsyncClient, places: dict[str, int], **overrides: Any
+    client: AsyncClient,
+    places: dict[str, int],
+    mailer: ConsoleEmailSender | None = None,
+    **overrides: Any,
 ) -> dict[str, Any]:
-    response = await client.post("/professionals/register", json=_registration(places, **overrides))
+    """Sign up. With a mailer, also verify the email with the code that was sent."""
+    payload = _registration(places, **overrides)
+    response = await client.post("/professionals/register", json=payload)
     assert response.status_code == 201, response.text
     data = response.json()["data"]
-    return {
-        "id": data["professional"]["id"],
-        "h": {"Authorization": f"Bearer {data['tokens']['access_token']}"},
-        "body": data["professional"],
-    }
+    headers = {"Authorization": f"Bearer {data['tokens']['access_token']}"}
+    if mailer is not None:
+        code = emailed_code(mailer, payload["email"])
+        confirmed = await client.post("/auth/verify-email", json={"code": code}, headers=headers)
+        assert confirmed.status_code == 200, confirmed.text
+    return {"id": data["professional"]["id"], "h": headers, "body": data["professional"]}
 
 
 async def _upload(client: AsyncClient, headers: dict[str, str], data: bytes = PDF,
@@ -207,9 +215,14 @@ async def test_admins_only_see_professionals_in_their_states(
 
 
 async def test_full_review_flow(
-    client: AsyncClient, places: dict[str, int], people: dict[str, Any], private_root: Path
-) -> None:
-    pro = await _register(client, places)
+    client: AsyncClient, places: dict[str, int], people: dict[str, Any], private_root: Path,
+    mailer: ConsoleEmailSender,
+) -> None:  # fmt: skip
+    payload = _registration(places)
+    registered = await client.post("/professionals/register", json=payload)
+    data = registered.json()["data"]
+    pro = {"id": data["professional"]["id"],
+           "h": {"Authorization": f"Bearer {data['tokens']['access_token']}"}}  # fmt: skip
     await _grant(client, people, places["lagos"])
     url, admin_h = f"{MANAGE}/{pro['id']}", people["admin_h"]
 
@@ -218,6 +231,13 @@ async def test_full_review_flow(
     assert (await client.post(f"{url}/approve", headers=admin_h)).status_code == 400  # not verified
 
     await _upload(client, pro["h"])
+    unconfirmed = await client.post(f"{url}/verify", headers=admin_h)
+    assert unconfirmed.status_code == 400
+    assert unconfirmed.json()["data"] == {"reason": "email_not_verified"}
+
+    code = emailed_code(mailer, payload["email"])
+    confirmed = await client.post("/auth/verify-email", json={"code": code}, headers=pro["h"])
+    assert confirmed.status_code == 200
     verified = await client.post(f"{url}/verify", headers=admin_h)
     assert verified.json()["data"]["status"] == "verified"
     assert verified.json()["data"]["verified_by_id"] == str(people["admin"].id)
@@ -272,9 +292,10 @@ async def test_rejection_and_resubmission(
 
 
 async def test_checked_details_are_locked_after_verification(
-    client: AsyncClient, places: dict[str, int], people: dict[str, Any], private_root: Path
-) -> None:
-    pro = await _register(client, places)
+    client: AsyncClient, places: dict[str, int], people: dict[str, Any], private_root: Path,
+    mailer: ConsoleEmailSender,
+) -> None:  # fmt: skip
+    pro = await _register(client, places, mailer)
     await _upload(client, pro["h"])
     await client.post(f"{MANAGE}/{pro['id']}/verify", headers=people["director_h"])
 
@@ -365,8 +386,9 @@ def test_expired_links_stop_working(tmp_path: Path) -> None:
 async def test_only_approved_active_professionals_are_operational(
     client: AsyncClient, places: dict[str, int], people: dict[str, Any],
     session_factory: async_sessionmaker[AsyncSession], private_root: Path,
+    mailer: ConsoleEmailSender,
 ) -> None:  # fmt: skip
-    pro = await _register(client, places)
+    pro = await _register(client, places, mailer)
     url, director_h = f"{MANAGE}/{pro['id']}", people["director_h"]
 
     async with session_factory() as db:

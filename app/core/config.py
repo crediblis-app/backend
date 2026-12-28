@@ -36,6 +36,14 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 7
 
+    # Account security.
+    login_max_failures: int = Field(default=5, ge=3, le=20)  # then the account is locked...
+    login_lockout_minutes: int = Field(default=15, ge=1, le=1440)  # ...for this long
+    rate_limit_enabled: bool = True
+    # Proxies in front of the API that append to X-Forwarded-For (e.g. 1 behind one load
+    # balancer). 0 trusts no header and uses the direct client address.
+    trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
+
     cors_origins: list[str] = []
 
     storage_backend: Literal["local", "s3"] = "local"

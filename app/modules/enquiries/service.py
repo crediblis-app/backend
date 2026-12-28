@@ -17,19 +17,28 @@ from app.modules.locations import service as locations_service
 from app.modules.users.models import User
 
 
-async def submit_contact(db: AsyncSession, data: ContactMessageCreate) -> Enquiry:
-    enquiry = Enquiry(kind=EnquiryKind.CONTACT, **data.model_dump())
+def is_spam(data: ContactMessageCreate | CorporateEnquiryCreate) -> bool:
+    """A filled-in hidden field means a bot. The caller pretends it worked."""
+    return bool(data.website)
+
+
+async def submit_contact(db: AsyncSession, data: ContactMessageCreate) -> Enquiry | None:
+    if is_spam(data):
+        return None
+    enquiry = Enquiry(kind=EnquiryKind.CONTACT, **data.model_dump(exclude={"website"}))
     db.add(enquiry)
     await db.commit()
     return enquiry
 
 
-async def submit_corporate(db: AsyncSession, data: CorporateEnquiryCreate) -> Enquiry:
+async def submit_corporate(db: AsyncSession, data: CorporateEnquiryCreate) -> Enquiry | None:
+    if is_spam(data):
+        return None
     if data.state_id is not None:
         await locations_service.get_state(db, data.state_id)
     enquiry = Enquiry(
         kind=EnquiryKind.CORPORATE, subject=f"Corporate enquiry: {data.company_name}",
-        **data.model_dump(),
+        **data.model_dump(exclude={"website"}),
     )  # fmt: skip
     db.add(enquiry)
     await db.commit()

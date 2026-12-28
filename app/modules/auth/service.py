@@ -1,9 +1,10 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.clock import as_utc
 from app.core.config import settings
-from app.core.exceptions import UnauthorizedError
+from app.core.exceptions import TooManyRequestsError, UnauthorizedError
 from app.core.security import (
     DUMMY_PASSWORD_HASH,
     TokenType,
@@ -11,10 +12,12 @@ from app.core.security import (
     decode_token,
     verify_password,
 )
+from app.modules.audit import service as audit
+from app.modules.audit.models import AuditAction
 from app.modules.auth.schemas import AuthResult, TokenPair
 from app.modules.users import service as users_service
-from app.modules.users.models import User, UserRole
-from app.modules.users.schemas import UserCreate, UserRead
+from app.modules.users.models import User
+from app.modules.users.schemas import UserRead
 
 INVALID_CREDENTIALS = "Invalid email or password"
 
@@ -27,13 +30,8 @@ def issue_tokens(user: User) -> TokenPair:
     )
 
 
-def _auth_result(user: User) -> AuthResult:
+def auth_result(user: User) -> AuthResult:
     return AuthResult(user=UserRead.model_validate(user), tokens=issue_tokens(user))
-
-
-async def register_patient(db: AsyncSession, data: UserCreate) -> AuthResult:
-    user = await users_service.create_user(db, data, UserRole.PATIENT)
-    return _auth_result(user)
 
 
 async def login(db: AsyncSession, email: str, password: str) -> AuthResult:
@@ -41,15 +39,35 @@ async def login(db: AsyncSession, email: str, password: str) -> AuthResult:
     if user is None:
         verify_password(password, DUMMY_PASSWORD_HASH)  # equalise timing
         raise UnauthorizedError(INVALID_CREDENTIALS)
+
+    now = datetime.now(UTC)
+    if user.locked_until is not None and as_utc(user.locked_until) > now:
+        # Don't even check the password while locked: that's what stops guessing.
+        raise TooManyRequestsError(
+            "Too many failed sign-in attempts. Try again later or reset your password.",
+            retry_after=int((as_utc(user.locked_until) - now).total_seconds()) + 1,
+        )
     if not verify_password(password, user.password_hash):
+        user.failed_login_count += 1
+        if user.failed_login_count >= settings.login_max_failures:
+            user.locked_until = now + timedelta(minutes=settings.login_lockout_minutes)
+            user.failed_login_count = 0
+            audit.record(
+                db, actor_id=None, action=AuditAction.USER_LOCKED_OUT,
+                entity_type="user", entity_id=user.id,
+                details={"minutes": settings.login_lockout_minutes},
+            )  # fmt: skip
+        await db.commit()
         raise UnauthorizedError(INVALID_CREDENTIALS)
     if not user.is_active:
         raise UnauthorizedError("This account has been deactivated")
 
-    user.last_login_at = datetime.now(UTC)
+    user.failed_login_count = 0
+    user.locked_until = None
+    user.last_login_at = now
     await db.commit()
     await db.refresh(user)
-    return _auth_result(user)
+    return auth_result(user)
 
 
 async def refresh(db: AsyncSession, refresh_token: str) -> TokenPair:

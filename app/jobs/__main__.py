@@ -3,6 +3,8 @@
 python -m app.jobs scheduler             # long-running: runs every job on its schedule
 python -m app.jobs notification-emails   # run one job once (e.g. from cron)
 python -m app.jobs follow-up-reminders
+python -m app.jobs account-emails        # retry account emails that failed
+python -m app.jobs clean-up              # expired counters and codes, old sent emails
 """
 
 import argparse

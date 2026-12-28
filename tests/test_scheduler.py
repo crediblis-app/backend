@@ -62,10 +62,11 @@ async def test_stop_interrupts_a_long_wait() -> None:
 
 def test_default_jobs_follow_settings() -> None:
     jobs = {job.name: job for job in default_jobs()}
-    assert set(jobs) == {"notification-emails", "follow-up-reminders"}
-    assert jobs["notification-emails"].schedule == Every(
-        settings.notification_email_interval_seconds
-    )
+    assert set(jobs) == {"notification-emails", "account-emails", "clean-up", "follow-up-reminders"}
+    interval = Every(settings.notification_email_interval_seconds)
+    assert jobs["notification-emails"].schedule == interval
+    assert jobs["account-emails"].schedule == interval
+    assert jobs["clean-up"].schedule == Every(3600)
     assert jobs["follow-up-reminders"].schedule == DailyAt(time(7, 0), LAGOS)
 
 

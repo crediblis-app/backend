@@ -6,10 +6,15 @@ os.environ["ENV_FILE"] = ""
 os.environ["JWT_SECRET_KEY"] = "test-secret-key-that-is-long-enough-for-hs256"
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"
 
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
+import pytest
 import pytest_asyncio
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -19,7 +24,8 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import StaticPool
 
-from app.core.database import get_db
+from app.core.database import get_db, get_session_factory
+from app.core.email import ConsoleEmailSender, get_email_sender
 from app.main import app
 from app.models import Base
 from app.modules.locations.models import State
@@ -48,13 +54,29 @@ async def session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSessio
     return async_sessionmaker(engine, expire_on_commit=False)
 
 
-@pytest_asyncio.fixture
-async def client(session_factory: async_sessionmaker[AsyncSession]) -> AsyncIterator[AsyncClient]:
+@pytest.fixture
+def mailer() -> ConsoleEmailSender:
+    """Account emails sent during a test (verification, reset, invite, alerts)."""
+    return ConsoleEmailSender()
+
+
+def use_test_database(
+    target: FastAPI, session_factory: async_sessionmaker[AsyncSession], mailer: ConsoleEmailSender
+) -> None:
     async def _get_db() -> AsyncIterator[AsyncSession]:
         async with session_factory() as session:
             yield session
 
-    app.dependency_overrides[get_db] = _get_db
+    target.dependency_overrides[get_db] = _get_db
+    target.dependency_overrides[get_session_factory] = lambda: session_factory
+    target.dependency_overrides[get_email_sender] = lambda: mailer
+
+
+@pytest_asyncio.fixture
+async def client(
+    session_factory: async_sessionmaker[AsyncSession], mailer: ConsoleEmailSender
+) -> AsyncIterator[AsyncClient]:
+    use_test_database(app, session_factory, mailer)
     transport = ASGITransport(app=app, raise_app_exceptions=False)
     async with AsyncClient(transport=transport, base_url="http://test/api/v1") as ac:
         yield ac
@@ -76,11 +98,17 @@ def user_payload(**overrides: Any) -> dict[str, Any]:
 async def make_user(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> Callable[..., Awaitable[User]]:
-    async def _make(role: UserRole, **overrides: Any) -> User:
+    async def _make(role: UserRole, *, verified: bool = True, **overrides: Any) -> User:
+        """Users are verified unless a test says otherwise."""
         async with session_factory() as db:
-            return await users_service.create_user(
+            user = await users_service.create_user(
                 db, UserCreate(**user_payload(**overrides)), role
             )
+            if verified:
+                user.email_verified_at = datetime.now(UTC)
+                await db.commit()
+                await db.refresh(user)
+            return user
 
     return _make
 
@@ -130,3 +158,24 @@ async def people(
         result[name] = await make_user(role, email=email, phone_number=phone)
         result[f"{name}_h"] = await login(email)
     return result
+
+
+def emailed_token(mailer: ConsoleEmailSender, to: str, path: str) -> str:
+    """The token from the latest email to `to` whose link points at the frontend `path`."""
+    for message in reversed(mailer.sent):
+        if message.to != to:
+            continue
+        for word in message.text.split():
+            url = urlsplit(word)
+            if url.path == path and "token" in parse_qs(url.query):
+                return parse_qs(url.query)["token"][0]
+    raise AssertionError(f"No {path} email was sent to {to}")
+
+
+def emailed_code(mailer: ConsoleEmailSender, to: str) -> str:
+    """The one-time code in the latest code email to `to`."""
+    for message in reversed(mailer.sent):
+        found = re.search(r"Your code: (\d{6})", message.text)
+        if message.to == to and found:
+            return found.group(1)
+    raise AssertionError(f"No code email was sent to {to}")
