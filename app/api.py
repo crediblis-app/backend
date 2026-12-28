@@ -15,6 +15,7 @@ from app.modules.auth.router import router as auth_router
 from app.modules.bookings.router import router as bookings_router
 from app.modules.case_notes.router import router as case_notes_router
 from app.modules.catalog.router import router as catalog_router
+from app.modules.dashboards.router import router as dashboards_router
 from app.modules.enquiries.router import router as enquiries_router
 from app.modules.follow_ups.router import router as follow_ups_router
 from app.modules.health_hub.router import router as health_hub_router
@@ -50,3 +51,4 @@ api_router.include_router(case_notes_router)
 api_router.include_router(follow_ups_router)
 api_router.include_router(payouts_router)
 api_router.include_router(notifications_router)
+api_router.include_router(dashboards_router)

@@ -4,8 +4,10 @@ Set `ENV_FILE` to read a different file, or to an empty string to read none (the
 """
 
 import os
+from datetime import time
 from functools import lru_cache
 from typing import Literal, Self
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -79,6 +81,14 @@ class Settings(BaseSettings):
     notification_email_delay_minutes: int = Field(default=15, ge=0, le=1440)
     last_seen_interval_seconds: int = Field(default=60, ge=10, le=3600)
 
+    # Background jobs. Run the scheduler as its own process (`python -m app.jobs scheduler`),
+    # or set SCHEDULER_ENABLED=true to run it inside the API (single-process hosting).
+    scheduler_enabled: bool = False
+    # Local time zone: daily job times, and where "today" starts in dashboards and reports.
+    app_timezone: str = "Africa/Lagos"
+    notification_email_interval_seconds: int = Field(default=60, ge=10, le=3600)
+    follow_up_reminder_time: time = time(7, 0)  # local time in APP_TIMEZONE
+
     # Email: "console" logs messages (development); "smtp" works with any provider that
     # offers SMTP (SES, Resend, Mailgun, SendGrid, Postmark, Brevo, Zoho, ...).
     email_backend: Literal["console", "smtp"] = "console"
@@ -94,6 +104,15 @@ class Settings(BaseSettings):
     paystack_base_url: str = "https://api.paystack.co"
     paystack_callback_url: str | None = None
     paystack_timeout_seconds: float = Field(default=15, gt=0, le=60)
+
+    @field_validator("app_timezone")
+    @classmethod
+    def _known_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError(f"Unknown time zone: {value}") from exc
+        return value
 
     @field_validator("database_url")
     @classmethod

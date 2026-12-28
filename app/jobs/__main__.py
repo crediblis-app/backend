@@ -1,41 +1,54 @@
-"""Run a background job once: `python -m app.jobs <job>`."""
+"""Background jobs.
+
+python -m app.jobs scheduler             # long-running: runs every job on its schedule
+python -m app.jobs notification-emails   # run one job once (e.g. from cron)
+python -m app.jobs follow-up-reminders
+"""
 
 import argparse
 import asyncio
+import contextlib
 import logging
+import signal
 
-from app.core.database import SessionLocal, engine
-from app.core.email import get_email_sender
-from app.jobs import follow_up_reminders, notification_emails
+from app.core.database import engine
+from app.jobs.scheduler import Scheduler, default_jobs
 
 logger = logging.getLogger("app.jobs")
 
-JOBS = {
-    "notification-emails": "Email unread notifications (run every minute)",
-    "follow-up-reminders": "Remind staff about due follow-ups (run daily)",
-}
 
-
-async def _run(job: str) -> None:
+async def _run_scheduler() -> None:
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        # Not available on Windows; Ctrl+C still stops the process there.
+        with contextlib.suppress(NotImplementedError):
+            loop.add_signal_handler(sig, stop.set)
     try:
-        if job == "notification-emails":
-            result = await notification_emails.run_once(SessionLocal, get_email_sender())
-            logger.info("notification-emails: %s", result)
-        elif job == "follow-up-reminders":
-            count = await follow_up_reminders.run_once(SessionLocal)
-            logger.info("follow-up-reminders: %d follow-ups included", count)
+        await Scheduler(default_jobs()).run(stop)
+    finally:
+        await engine.dispose()
+
+
+async def _run_once(name: str) -> None:
+    scheduler = Scheduler(default_jobs())
+    job = next(j for j in scheduler.jobs if j.name == name)
+    try:
+        await scheduler.run_job(job)
     finally:
         await engine.dispose()
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="python -m app.jobs", description=__doc__)
-    jobs = parser.add_subparsers(dest="job", required=True)
-    for name, help_text in JOBS.items():
-        jobs.add_parser(name, help=help_text)
+    names = [job.name for job in default_jobs()]
+    parser = argparse.ArgumentParser(prog="python -m app.jobs", description="Background jobs")
+    parser.add_argument(
+        "job", choices=["scheduler", *names], help="'scheduler', or one job to run once"
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    asyncio.run(_run(args.job))
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(_run_scheduler() if args.job == "scheduler" else _run_once(args.job))
 
 
 if __name__ == "__main__":

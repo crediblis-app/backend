@@ -183,11 +183,31 @@ tests/
   Several notifications become one email. Failed sends are retried up to 5 times.
 - Email goes through `app.core.email`: `EMAIL_BACKEND=console` logs messages; `smtp` works with
   any SMTP provider. The sending domain needs SPF, DKIM and DMARC records, or mail lands in spam.
-- **Scheduled jobs** (cron or the host's scheduler; overlapping runs are safe):
+- **Background jobs** run on a built-in scheduler (`app/jobs/scheduler.py`): the email job
+  every `NOTIFICATION_EMAIL_INTERVAL_SECONDS` (60), and the follow-up reminder daily at
+  `FOLLOW_UP_REMINDER_TIME` (07:00 in `APP_TIMEZONE`). Run it one of these ways:
   ```bash
-  uv run python -m app.jobs notification-emails   # every minute
-  uv run python -m app.jobs follow-up-reminders   # daily, e.g. 07:00 Africa/Lagos
+  uv run python -m app.jobs scheduler             # recommended: its own long-running process
+  SCHEDULER_ENABLED=true                          # or inside the API (single-process hosting)
+  uv run python -m app.jobs notification-emails   # or one run at a time, from external cron
   ```
+  Run one scheduler. A second one sends no duplicates (the jobs lock what they claim), it
+  just adds queries. With several API workers, use the separate process, not
+  `SCHEDULER_ENABLED`.
+
+### Dashboards
+- `GET /dashboards/director?date_from=&date_to=` (Director): the generated reports. For a
+  period of local dates (default the last 30 days, at most 366): bookings by status, by state
+  and per day; consultations; fees confirmed, earnings accrued, payouts and the outstanding
+  balance; professionals by status and awaiting review; patients; case notes awaiting review;
+  follow-ups pending or overdue; enquiries; and states no admin covers.
+- `GET /dashboards/admin` (admin, or the Director for all states): the work waiting in your
+  states, as counts plus how long the oldest item has waited. Covers bookings to refer,
+  referrals awaiting an answer, bookings awaiting payment or consultation, applications, case
+  notes (clinical access only), follow-ups due or overdue, money owed to professionals, open
+  enquiries and unread notifications.
+- `GET /dashboards/professional` and `GET /dashboards/patient`: their own items at a glance.
+- Days follow `APP_TIMEZONE`; timestamps are stored in UTC.
 
 ### Payments (Paystack) — implemented, not switched on
 - **Current setup:** patients pay outside the platform and staff confirm it with

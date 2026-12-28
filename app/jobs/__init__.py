@@ -1,5 +1,6 @@
-"""Background jobs, run as commands by cron or the hosting platform's scheduler.
+"""Background jobs.
 
-python -m app.jobs notification-emails   # every minute
-python -m app.jobs follow-up-reminders   # once a day, e.g. 07:00 Africa/Lagos
+Run `python -m app.jobs scheduler` as its own long-running process (recommended), or set
+SCHEDULER_ENABLED=true to run the scheduler inside the API. Single runs for cron:
+`python -m app.jobs notification-emails` and `python -m app.jobs follow-up-reminders`.
 """
