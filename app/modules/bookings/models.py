@@ -22,6 +22,8 @@ class BookingStatus(StrEnum):
     PENDING = "pending"
     REFERRED = "referred"
     AWAITING_PAYMENT = "awaiting_payment"
+    PAID = "paid"  # confirmed by staff (payment happens outside the platform for now)
+    COMPLETED = "completed"  # consultation done and case note submitted
     CANCELLED = "cancelled"
 
 
@@ -83,6 +85,12 @@ class Booking(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cancellation_reason: Mapped[str | None] = mapped_column(String(500))
+    # Payment received outside the platform and confirmed by staff.
+    payment_confirmed_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    payment_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    payment_note: Mapped[str | None] = mapped_column(String(300))  # e.g. transfer reference
 
     patient: Mapped[User] = relationship(foreign_keys=[patient_id], lazy="joined")
     service: Mapped[Service | None] = relationship(lazy="joined")

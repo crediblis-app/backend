@@ -14,6 +14,7 @@ from app.modules.bookings.schemas import (
     CancelRequest,
     CandidateQuery,
     CandidateRead,
+    ConfirmPaymentRequest,
     PatientBookingQuery,
     PatientBookingRead,
     ProfessionalReferralRead,
@@ -54,6 +55,7 @@ def _referral_read(referral: Referral) -> ProfessionalReferralRead:
             "responded_at": referral.responded_at,
             "created_at": referral.created_at,
             "booking_reference": booking.reference,
+            "booking_status": booking.status,
             "service": booking.service,
             "complaint": booking.complaint,
             "full_name": booking.full_name,
@@ -190,6 +192,19 @@ async def withdraw_referral(
     booking = await service.get_for_staff(db, staff, booking_id)
     booking = await service.withdraw_referral(db, staff, booking, payload.reason)
     return success_response(_staff_read(booking), "Referral withdrawn")
+
+
+@router.post(
+    "/manage/bookings/{booking_id}/confirm-payment",
+    response_model=ApiResponse[StaffBookingRead],
+    summary="Record that the patient has paid outside the platform (director/admin)",
+)
+async def confirm_payment(
+    booking_id: uuid.UUID, payload: ConfirmPaymentRequest, staff: StaffUser, db: DbSession
+) -> JSONResponse:
+    booking = await service.get_for_staff(db, staff, booking_id)
+    booking = await service.confirm_payment(db, staff, booking, payload.note)
+    return success_response(_staff_read(booking), "Payment confirmed")
 
 
 @router.post(

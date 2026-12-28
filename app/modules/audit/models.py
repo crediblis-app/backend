@@ -38,6 +38,20 @@ class AuditAction(StrEnum):
     REFERRAL_ACCEPTED = "referral.accepted"
     REFERRAL_DECLINED = "referral.declined"
     REFERRAL_WITHDRAWN = "referral.withdrawn"
+    BOOKING_PAYMENT_CONFIRMED = "booking.payment_confirmed"
+    CASE_NOTE_SUBMITTED = "case_note.submitted"
+    CASE_NOTE_UPDATED = "case_note.updated"
+    CASE_NOTE_VIEWED = "case_note.viewed"
+    CASE_NOTE_REVIEWED = "case_note.reviewed"
+    CASE_NOTE_RETURNED = "case_note.returned"
+    FOLLOW_UP_CREATED = "follow_up.created"
+    FOLLOW_UP_UPDATED = "follow_up.updated"
+    FOLLOW_UP_COMPLETED = "follow_up.completed"
+    FOLLOW_UP_CANCELLED = "follow_up.cancelled"
+    PAYMENT_INITIATED = "payment.initiated"
+    PAYMENT_SUCCEEDED = "payment.succeeded"
+    PAYMENT_FAILED = "payment.failed"
+    PAYMENT_REVIEW_RESOLVED = "payment.review_resolved"
 
 
 class AuditLog(UUIDPrimaryKeyMixin, Base):

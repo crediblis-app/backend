@@ -68,6 +68,16 @@ class UnsupportedMediaTypeError(AppException):
     default_message = "Unsupported file type"
 
 
+class BadGatewayError(AppException):
+    status_code = status.HTTP_502_BAD_GATEWAY
+    default_message = "An upstream service failed"
+
+
+class ServiceUnavailableError(AppException):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_message = "This service is temporarily unavailable"
+
+
 def _field_name(loc: tuple[int | str, ...]) -> str:
     parts = loc[1:] if len(loc) > 1 else loc
     return ".".join(str(p) for p in parts)

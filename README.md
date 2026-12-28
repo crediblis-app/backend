@@ -121,7 +121,9 @@ tests/
 - Patients (signed in) book with `POST /bookings`: a catalogue service and/or a complaint, plus
   the details of the person who needs care. Each booking gets a reference such as `CR-7K3Q9X`.
 - Booking status: `pending` (waiting for a professional) -> `referred` (waiting for the
-  professional to answer) -> `awaiting_payment` (accepted). `cancelled` is possible at any of
+  professional to answer) -> `awaiting_payment` (accepted) -> `paid` (staff confirm the
+  external payment with `POST /manage/bookings/{id}/confirm-payment`) -> `completed` (case
+  note submitted). `cancelled` is possible at any of
   these stages, by the patient or by staff.
 - Staff with access to the booking's **state** see it under `/manage/bookings`, set the fee
   (`fee_kobo`, ₦1 = 100 kobo) and refer it to an approved professional in **any** state.
@@ -131,3 +133,38 @@ tests/
 - Professionals answer under `/professionals/me/referrals`. They see the patient's phone number
   and address only after accepting. Patients see their professional once one has accepted.
 - Every step is audited.
+
+### Case notes and follow-ups
+- After payment, the accepting professional submits one case note per booking at
+  `POST /professionals/me/referrals/{referral_id}/case-note`. This completes the booking. A
+  `follow_up_in_days` recommendation schedules a follow-up automatically.
+- **Clinical content** is readable only by its author and by staff who have clinical-records
+  permission (`PUT /access/admins/{id}/clinical-access`, Director) **and** access to the
+  booking's state. Patients and other staff never see it. The list endpoint returns summaries
+  without clinical fields. Opening a note in full is audited, and audit entries never contain
+  clinical text.
+- Review: `submitted` -> `reviewed` (locked), or `returned` with a comment. The professional
+  then corrects it with `PATCH` and it goes back to `submitted`.
+- Follow-ups (`/manage/follow-ups`) are post-consultation check-ins handled by staff in the
+  booking's state: schedule, reschedule, complete with an outcome, or cancel. Filter with
+  `overdue=true` or `due_before`. Keep clinical findings in the case note, not the outcome.
+
+### Payments (Paystack) — implemented, not switched on
+- **Current setup:** patients pay outside the platform and staff confirm it with
+  `POST /manage/bookings/{id}/confirm-payment`. The Paystack module (`app.modules.payments`)
+  is complete and tested but its router is **not mounted**, so nothing calls it. The `payments`
+  table exists (migration 0006) so switching on needs no schema change.
+- **To switch on online payment:** include `app.modules.payments.router` in `app/api.py`, then:
+- Set `PAYSTACK_SECRET_KEY` (use the `sk_test_` key outside production). Without it, payment
+  endpoints answer 503. In the Paystack dashboard, set the webhook URL to
+  `<API_BASE_URL>/api/v1/payments/paystack/webhook`.
+- The patient calls `POST /bookings/{id}/pay` and is sent to the returned `authorization_url`
+  (or opens Paystack Popup with `access_code`). Clicking Pay twice reuses the open checkout.
+- The result arrives via the signed `charge.success` webhook and/or the frontend calling
+  `POST /payments/{reference}/verify` after the redirect. Both paths are idempotent and lock the
+  payment row, so duplicates and races are harmless. Never mark a booking paid from the
+  redirect alone.
+- Money that arrives when it shouldn't (wrong amount, booking cancelled or already paid) is
+  recorded and flagged `needs_review`; the booking isn't marked paid. Staff find these with
+  `GET /manage/payments?needs_review=true`, refund on Paystack, then `.../resolve`.
+- `POST /manage/payments/{id}/verify` re-checks a pending payment if a webhook was missed.
