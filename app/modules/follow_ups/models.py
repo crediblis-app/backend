@@ -46,5 +46,7 @@ class FollowUp(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ForeignKey("users.id", ondelete="SET NULL")
     )
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When staff were reminded it was due (daily job). Reset when the date changes.
+    reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     booking: Mapped[Booking] = relationship(lazy="joined")

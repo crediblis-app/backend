@@ -21,6 +21,8 @@ from app.modules.bookings.models import Booking, BookingStatus, Referral, Referr
 from app.modules.case_notes.models import CaseNote, CaseNoteStatus
 from app.modules.case_notes.schemas import CaseNoteCreate, CaseNoteQuery, CaseNoteUpdate
 from app.modules.follow_ups import service as follow_ups_service
+from app.modules.notifications import service as notifications
+from app.modules.notifications.types import NotificationType as N
 from app.modules.payouts import service as payouts_service
 from app.modules.professionals.models import ProfessionalProfile
 from app.modules.users.models import User
@@ -103,9 +105,20 @@ async def submit(
         entity_id=note.id,
         details={"booking_id": str(booking.id)},
     )
+    await _notify_reviewers(db, booking, "Case note submitted")
     await db.commit()
-    # TODO(notifications): tell clinical reviewers for the state a note is waiting.
     return await _reload(db, note.id)
+
+
+async def _notify_reviewers(db: AsyncSession, booking: Booking, title: str) -> None:
+    notifications.notify(
+        db,
+        await notifications.staff_for_state(db, booking.state_id, clinical=True),
+        N.CASE_NOTE_SUBMITTED,
+        f"{title} for booking {booking.reference}",
+        "It is waiting for review.",
+        entity=("booking", booking.id),
+    )
 
 
 async def get_mine(db: AsyncSession, profile: ProfessionalProfile, referral: Referral) -> CaseNote:
@@ -141,6 +154,7 @@ async def amend(
         entity_id=note.id,
         details={"fields": sorted(changes)},  # names only: no clinical content in the log
     )
+    await _notify_reviewers(db, note.booking, "Case note resubmitted")
     await db.commit()
     return await _reload(db, note.id)
 
@@ -215,6 +229,17 @@ async def _decide(
         entity_type="case_note",
         entity_id=note.id,
         details={"booking_id": str(note.booking_id)},
+    )
+    referral = note.booking.active_referral
+    returned = status is CaseNoteStatus.RETURNED
+    notifications.notify(
+        db,
+        [note.professional.user_id],
+        N.CASE_NOTE_RETURNED if returned else N.CASE_NOTE_REVIEWED,
+        f"Case note for booking {note.booking.reference} "
+        + ("needs changes" if returned else "was reviewed"),
+        "Please see the reviewer's comment and resubmit." if returned else None,
+        entity=("referral", referral.id) if referral else ("booking", note.booking_id),
     )
     await db.commit()
     return await _reload(db, note.id)

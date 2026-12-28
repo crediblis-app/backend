@@ -14,6 +14,7 @@ from app.modules.follow_ups.models import FollowUp
 from app.modules.health_hub.models import Article, ArticleCategory
 from app.modules.locations.models import LGA, State
 from app.modules.media.models import MediaFile
+from app.modules.notifications.models import Notification
 from app.modules.payments.models import Payment
 from app.modules.payouts.models import Payout, PayoutAccount, ProfessionalEarning
 from app.modules.professionals.models import ProfessionalDocument, ProfessionalProfile
@@ -31,6 +32,7 @@ __all__ = [
     "Enquiry",
     "FollowUp",
     "MediaFile",
+    "Notification",
     "Payment",
     "Payout",
     "PayoutAccount",
