@@ -17,6 +17,8 @@ from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.email import get_email_sender
 from app.jobs import follow_up_reminders, notification_emails
+from app.modules.outbox import service as outbox
+from app.modules.security import codes, rate_limit
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +109,19 @@ async def send_follow_up_reminders() -> int:
     return await follow_up_reminders.run_once(SessionLocal)
 
 
+async def send_account_emails() -> outbox.DeliveryResult:
+    """Retry account emails whose first attempt (right after the request) failed."""
+    return await outbox.deliver(SessionLocal, get_email_sender())
+
+
+async def clean_up() -> dict[str, int]:
+    return {
+        "rate_limit_buckets": await rate_limit.purge_expired(SessionLocal),
+        "sent_account_emails": await outbox.purge_sent(SessionLocal),
+        "expired_email_codes": await codes.purge_expired(SessionLocal),
+    }
+
+
 def default_jobs() -> list[ScheduledJob]:
     return [
         ScheduledJob(
@@ -114,6 +129,12 @@ def default_jobs() -> list[ScheduledJob]:
             Every(settings.notification_email_interval_seconds),
             send_notification_emails,
         ),
+        ScheduledJob(
+            "account-emails",
+            Every(settings.notification_email_interval_seconds),
+            send_account_emails,
+        ),
+        ScheduledJob("clean-up", Every(3600), clean_up),
         ScheduledJob(
             "follow-up-reminders",
             DailyAt(settings.follow_up_reminder_time, ZoneInfo(settings.app_timezone)),

@@ -16,7 +16,15 @@ CompanyName = Annotated[str, StringConstraints(strip_whitespace=True, min_length
 StaffNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=5000)]
 
 
-class ContactMessageCreate(BaseModel):
+class _SpamTrap(BaseModel):
+    website: str | None = Field(
+        default=None,
+        max_length=200,
+        description="Spam trap: render as a hidden field and leave empty. Bots fill it in.",
+    )
+
+
+class ContactMessageCreate(_SpamTrap):
     full_name: FullName
     email: EmailStr
     phone_number: PhoneNumber | None = None
@@ -24,7 +32,7 @@ class ContactMessageCreate(BaseModel):
     message: Message
 
 
-class CorporateEnquiryCreate(BaseModel):
+class CorporateEnquiryCreate(_SpamTrap):
     company_name: CompanyName
     full_name: FullName = Field(description="Contact person")
     email: EmailStr

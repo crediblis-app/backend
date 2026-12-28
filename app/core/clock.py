@@ -9,6 +9,11 @@ from zoneinfo import ZoneInfo
 from app.core.config import settings
 
 
+def as_utc(value: datetime) -> datetime:
+    """Treat a naive datetime as UTC (SQLite returns naive values; Postgres doesn't)."""
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
 def local_tz() -> ZoneInfo:
     return ZoneInfo(settings.app_timezone)
 

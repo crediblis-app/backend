@@ -7,15 +7,19 @@ from typing import Annotated
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import update
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import settings
-from app.core.database import get_db
+from app.core.database import get_db, get_session_factory
+from app.core.email import EmailSender, get_email_sender
 from app.core.exceptions import ForbiddenError, UnauthorizedError
 from app.core.security import TokenType, decode_token
 from app.modules.users.models import User, UserRole
 
 DbSession = Annotated[AsyncSession, Depends(get_db)]
+# For background tasks that run after the response (e.g. sending account emails).
+SessionFactory = Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)]
+Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 
 _bearer = HTTPBearer(auto_error=False)
 

@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import JSONResponse
 
 from app.core.deps import DbSession, StaffUser
@@ -15,10 +15,9 @@ from app.modules.enquiries.schemas import (
     EnquiryRead,
     EnquiryUpdate,
 )
+from app.modules.security import rate_limit
 
 router = APIRouter(tags=["Enquiries"])
-
-# Public submissions return no data: the sender has nothing to do with the record's id.
 
 
 @router.post(
@@ -26,6 +25,7 @@ router = APIRouter(tags=["Enquiries"])
     response_model=ApiResponse[None],
     status_code=status.HTTP_201_CREATED,
     summary="Send a message from the Contact page (public)",
+    dependencies=[Depends(rate_limit.per_ip(rate_limit.ENQUIRY))],
 )
 async def submit_contact(payload: ContactMessageCreate, db: DbSession) -> JSONResponse:
     await service.submit_contact(db, payload)
@@ -40,6 +40,7 @@ async def submit_contact(payload: ContactMessageCreate, db: DbSession) -> JSONRe
     response_model=ApiResponse[None],
     status_code=status.HTTP_201_CREATED,
     summary="Send a corporate enquiry (public)",
+    dependencies=[Depends(rate_limit.per_ip(rate_limit.ENQUIRY))],
 )
 async def submit_corporate(payload: CorporateEnquiryCreate, db: DbSession) -> JSONResponse:
     await service.submit_corporate(db, payload)

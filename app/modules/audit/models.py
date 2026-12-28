@@ -14,6 +14,12 @@ class AuditAction(StrEnum):
     USER_CREATED = "user.created"
     USER_ACTIVATED = "user.activated"
     USER_DEACTIVATED = "user.deactivated"
+    USER_INVITED = "user.invited"
+    USER_EMAIL_VERIFIED = "user.email_verified"
+    USER_EMAIL_CHANGED = "user.email_changed"
+    USER_PASSWORD_RESET = "user.password_reset"  # noqa: S105 - an action name
+    USER_PASSWORD_CHANGED = "user.password_changed"  # noqa: S105 - an action name
+    USER_LOCKED_OUT = "user.locked_out"
     STATE_ACCESS_REQUESTED = "state_access.requested"
     STATE_ACCESS_APPROVED = "state_access.approved"
     STATE_ACCESS_REJECTED = "state_access.rejected"

@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import settings
-from app.core.database import get_db
+from app.core.email import ConsoleEmailSender
 from app.core.exceptions import BadGatewayError
 from app.main import create_app
 from app.modules.audit.models import AuditAction, AuditLog
@@ -25,6 +25,7 @@ from app.modules.payments.gateway import (
     get_payment_gateway,
 )
 from app.modules.payments.router import router as payments_router
+from tests.conftest import use_test_database
 
 SECRET = "sk_test_" + "f" * 40
 FEE = 1_500_000
@@ -37,12 +38,10 @@ app.include_router(payments_router, prefix=settings.api_v1_prefix)
 
 
 @pytest.fixture
-async def client(session_factory: async_sessionmaker[AsyncSession]) -> AsyncIterator[AsyncClient]:
-    async def _get_db() -> AsyncIterator[AsyncSession]:
-        async with session_factory() as session:
-            yield session
-
-    app.dependency_overrides[get_db] = _get_db
+async def client(
+    session_factory: async_sessionmaker[AsyncSession], mailer: ConsoleEmailSender
+) -> AsyncIterator[AsyncClient]:
+    use_test_database(app, session_factory, mailer)
     transport = ASGITransport(app=app, raise_app_exceptions=False)
     async with AsyncClient(transport=transport, base_url="http://test/api/v1") as ac:
         yield ac

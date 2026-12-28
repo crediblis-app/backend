@@ -73,6 +73,71 @@ tests/
 - Patients self-register through `/auth/register`. The Director creates admins.
   The Director account itself is created with the CLI script.
 
+### Account security
+- **Email verification (OTP).** Signing up (patient or professional) emails a 6-digit code at
+  once. The sign-up response includes tokens, so the user is signed in and types the code into
+  `POST /auth/verify-email` (`{"code": "123456"}`, signed in).
+  `POST /auth/verify-email/resend` emails a new code. Unverified users can sign in, but they
+  can't book (`403`, `data.reason = "email_not_verified"`). An admin can't verify a
+  professional whose email is unverified (`400`, same reason). No fallback notification emails
+  go to unverified addresses. `UserRead.email_verified` tells the frontend when to show the
+  "enter your code" screen or banner.
+- **Codes** (`app/modules/security/codes.py`) last 10 minutes and allow 5 wrong tries. A new
+  code replaces the previous one, and only a hash is stored. A rejected code returns `400`
+  with `data.reason`, so the frontend can respond:
+
+  | `reason` | Meaning |
+  |---|---|
+  | `code_incorrect` | Wrong code; `data.attempts_left` says how many tries remain |
+  | `code_expired` | Too old: offer "send a new code" |
+  | `too_many_attempts` | 5 wrong tries: a new code is needed |
+  | `code_missing` | No active code (already used, replaced or never sent) |
+
+  Code checks are also limited to 20 an hour per user, across codes.
+- **Emailed links** (password reset and staff invites only) point at the frontend, which posts
+  the `token` query value to the API:
+
+  | Frontend page | API call | Valid for |
+  |---|---|---|
+  | `/reset-password?token=` | `POST /auth/reset-password` (with `password`) | 1 hour, once |
+  | `/accept-invite?token=` | `POST /auth/accept-invite` (with `password`) | 3 days, once |
+
+  Tokens are signed JWTs with a purpose, so one kind can't be used as another. They stop
+  working once the password changes.
+- **Passwords.** `POST /auth/forgot-password` gives the same answer whether or not the
+  account exists, and emails one address at most 3 times an hour. Resetting or changing a
+  password signs out every device (`change-password` returns fresh tokens for the current
+  one) and emails a "password changed" alert.
+- **Staff invites.** `POST /users/admins` without a `password` emails an invite. The admin
+  sets their own password from the link, which also verifies their email. Use
+  `POST /users/admins/{id}/resend-invite` to send it again. With a `password`, the account is
+  created as before and a verification code is emailed.
+- **Email change.** `POST /users/me/email` (with the current password) sets `pending_email`
+  and emails a code to the new address. The address only changes once the user enters it at
+  `POST /users/me/email/confirm` (signed in). The old address then gets an alert.
+- **Lockout.** `LOGIN_MAX_FAILURES` (5) wrong passwords in a row lock the account for
+  `LOGIN_LOCKOUT_MINUTES` (15). A locked sign-in gets `429` even with the right password. A
+  password reset unlocks it.
+- **Rate limiting** (`app/modules/security/rate_limit.py`) uses database counters, so it
+  holds across workers without Redis. Over the limit returns `429` with a `Retry-After`
+  header and `data.retry_after_seconds`. Per IP address: sign-in 20/min, refresh 60/min,
+  sign-up 20/h, forgot-password 10/h, link redemption 30/h, enquiries 10/h. Per user:
+  code checks 20/h, resend verification 5/h, email change 5/h, password change 10/h. Behind a reverse proxy or
+  load balancer, set `TRUSTED_PROXY_HOPS` to the number of proxies. Otherwise every request
+  looks like it comes from the proxy, and `X-Forwarded-For` is ignored because clients can
+  forge it. `RATE_LIMIT_ENABLED=false` turns it off.
+- **Account emails** are written to an outbox (`outbound_emails`) in the same transaction as
+  the change. They're sent right after the response, and failures are retried by the
+  scheduler's `account-emails` job. Sent rows are deleted after 3 days because they contain
+  codes and sign-in links. The hourly `clean-up` job also deletes expired codes.
+- **Enquiry spam trap.** The contact and corporate forms accept an optional `website` field.
+  The frontend should render it hidden and leave it empty. If it's filled in, the API
+  answers as if it succeeded and saves nothing.
+- The Director script creates the Director already verified. Existing Director and admin
+  accounts were marked verified by migration 0010. Existing patients and professionals need
+  to verify: they request a code from the banner. Migration 0011 replaced verification links
+  with codes, so links emailed before it no longer work.
+
 ### Access control
 - **State access:** an admin works only in states the Director has approved, either by
   approving the admin's request or by granting states directly (several at once through
@@ -183,9 +248,11 @@ tests/
   Several notifications become one email. Failed sends are retried up to 5 times.
 - Email goes through `app.core.email`: `EMAIL_BACKEND=console` logs messages; `smtp` works with
   any SMTP provider. The sending domain needs SPF, DKIM and DMARC records, or mail lands in spam.
-- **Background jobs** run on a built-in scheduler (`app/jobs/scheduler.py`): the email job
-  every `NOTIFICATION_EMAIL_INTERVAL_SECONDS` (60), and the follow-up reminder daily at
-  `FOLLOW_UP_REMINDER_TIME` (07:00 in `APP_TIMEZONE`). Run it one of these ways:
+- **Background jobs** run on a built-in scheduler (`app/jobs/scheduler.py`): notification
+  emails and account-email retries every `NOTIFICATION_EMAIL_INTERVAL_SECONDS` (60), an
+  hourly clean-up of expired rate-limit counters and old sent emails, and the follow-up
+  reminder daily at `FOLLOW_UP_REMINDER_TIME` (07:00 in `APP_TIMEZONE`). Run it one of these
+  ways:
   ```bash
   uv run python -m app.jobs scheduler             # recommended: its own long-running process
   SCHEDULER_ENABLED=true                          # or inside the API (single-process hosting)

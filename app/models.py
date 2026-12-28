@@ -15,9 +15,11 @@ from app.modules.health_hub.models import Article, ArticleCategory
 from app.modules.locations.models import LGA, State
 from app.modules.media.models import MediaFile
 from app.modules.notifications.models import Notification
+from app.modules.outbox.models import OutboundEmail
 from app.modules.payments.models import Payment
 from app.modules.payouts.models import Payout, PayoutAccount, ProfessionalEarning
 from app.modules.professionals.models import ProfessionalDocument, ProfessionalProfile
+from app.modules.security.models import EmailCode, RateLimitBucket
 from app.modules.users.models import User
 
 __all__ = [
@@ -29,16 +31,19 @@ __all__ = [
     "Base",
     "Booking",
     "CaseNote",
+    "EmailCode",
     "Enquiry",
     "FollowUp",
     "MediaFile",
     "Notification",
+    "OutboundEmail",
     "Payment",
     "Payout",
     "PayoutAccount",
     "ProfessionalDocument",
     "ProfessionalEarning",
     "ProfessionalProfile",
+    "RateLimitBucket",
     "Referral",
     "Service",
     "State",

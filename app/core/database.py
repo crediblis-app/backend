@@ -32,6 +32,11 @@ engine = create_async_engine(
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 
+def get_session_factory() -> async_sessionmaker[AsyncSession]:
+    """FastAPI dependency for work that outlives the request (background tasks)."""
+    return SessionLocal
+
+
 async def get_db() -> AsyncIterator[AsyncSession]:
     """FastAPI dependency yielding a database session per request."""
     async with SessionLocal() as session:

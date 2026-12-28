@@ -4,26 +4,38 @@ Usage:
     uv run python -m app.scripts.create_director --email d@example.com --phone 08012345678 \
         --first-name Ada --last-name Obi
 
-The password is prompted for, never passed on the command line.
+The password is prompted for, never passed on the command line. The email is marked verified.
 """
 
 import argparse
 import asyncio
 import getpass
 import sys
+from datetime import UTC, datetime
 
 from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import SessionLocal
 from app.core.exceptions import AppException
 from app.modules.users import service
-from app.modules.users.models import UserRole
+from app.modules.users.models import User, UserRole
 from app.modules.users.schemas import UserCreate
+
+
+async def create_director(db: AsyncSession, data: UserCreate) -> User:
+    """Create the Director with the email already verified. Whoever runs this script is setting
+    up the platform, and an unverified Director would silently get no notification emails."""
+    user = await service.create_user(db, data, UserRole.DIRECTOR, commit=False)
+    user.email_verified_at = datetime.now(UTC)
+    await db.commit()
+    await db.refresh(user)
+    return user
 
 
 async def _create(data: UserCreate) -> None:
     async with SessionLocal() as db:
-        user = await service.create_user(db, data, UserRole.DIRECTOR)
+        user = await create_director(db, data)
         print(f"Director created: {user.email} ({user.id})")
 
 

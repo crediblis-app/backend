@@ -24,6 +24,7 @@ from app.core.storage import PrivateStorage
 from app.modules.access import service as access_service
 from app.modules.audit import service as audit
 from app.modules.audit.models import AuditAction
+from app.modules.auth import account
 from app.modules.auth.schemas import TokenPair
 from app.modules.auth.service import issue_tokens
 from app.modules.locations import service as locations_service
@@ -31,6 +32,7 @@ from app.modules.locations.models import LGA
 from app.modules.media.service import detect_document_type
 from app.modules.notifications import service as notifications
 from app.modules.notifications.types import NotificationType as N
+from app.modules.outbox.models import OutboundEmail
 from app.modules.professionals.models import (
     DocumentKind,
     ProfessionalDocument,
@@ -126,18 +128,20 @@ async def get_operational(db: AsyncSession, profile_id: uuid.UUID) -> Profession
 
 async def register(
     db: AsyncSession, data: ProfessionalRegister
-) -> tuple[ProfessionalProfile, TokenPair]:
+) -> tuple[ProfessionalProfile, TokenPair, list[OutboundEmail]]:
+    """Sign-up: the account, the profile and the verification email, in one transaction."""
     await _check_location(db, data.state_id, data.lga_id)
-    account = UserCreate.model_validate(data.model_dump(include=set(UserCreate.model_fields)))
-    user = await users_service.create_user(db, account, UserRole.PROFESSIONAL, commit=False)
+    details = UserCreate.model_validate(data.model_dump(include=set(UserCreate.model_fields)))
+    user = await users_service.create_user(db, details, UserRole.PROFESSIONAL, commit=False)
     profile_fields = data.model_dump(exclude=set(UserCreate.model_fields))
     profile = ProfessionalProfile(user_id=user.id, **profile_fields)
     db.add(profile)
     await db.flush()
     await _notify_new_application(db, profile, "New professional application")
+    verification = await account.queue_verification(db, user)
     await db.commit()
     profile = await _reload(db, profile.id)
-    return profile, issue_tokens(profile.user)
+    return profile, issue_tokens(profile.user), [verification]
 
 
 async def _notify_new_application(
@@ -357,6 +361,11 @@ async def verify(
         raise BadRequestError("Only pending applications can be verified")
     if not _has_licence(profile):
         raise BadRequestError("The professional has not uploaded a practising licence yet")
+    if not profile.user.email_verified:
+        raise BadRequestError(
+            "The professional hasn't verified their email address yet",
+            data={"reason": "email_not_verified"},
+        )
     profile.verified_by_id, profile.verified_at = staff.id, datetime.now(UTC)
     return await _transition(
         db, staff, profile,

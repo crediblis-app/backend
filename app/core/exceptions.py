@@ -58,6 +58,16 @@ class ConflictError(AppException):
     default_message = "Resource already exists"
 
 
+class TooManyRequestsError(AppException):
+    status_code = status.HTTP_429_TOO_MANY_REQUESTS
+    default_message = "Too many requests. Please try again later."
+
+    def __init__(self, message: str | None = None, *, retry_after: int | None = None) -> None:
+        headers = {"Retry-After": str(retry_after)} if retry_after else None
+        data = {"retry_after_seconds": retry_after} if retry_after else None
+        super().__init__(message, data, headers=headers)
+
+
 class ContentTooLargeError(AppException):
     status_code = status.HTTP_413_CONTENT_TOO_LARGE
     default_message = "The uploaded file is too large"

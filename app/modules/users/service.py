@@ -29,7 +29,7 @@ async def get_by_email(db: AsyncSession, email: str) -> User | None:
     return result.scalar_one_or_none()
 
 
-async def _ensure_unique(
+async def ensure_unique(
     db: AsyncSession,
     *,
     email: str | None = None,
@@ -66,7 +66,7 @@ async def create_user(
     With `commit=False` the user is only flushed, so the caller can save related rows (such as
     a professional profile) in the same transaction.
     """
-    await _ensure_unique(db, email=data.email, phone_number=data.phone_number)
+    await ensure_unique(db, email=data.email, phone_number=data.phone_number)
     user = User(
         email=normalize_email(data.email),
         phone_number=data.phone_number,
@@ -94,7 +94,7 @@ async def create_user(
 
 async def update_user(db: AsyncSession, user: User, data: UserUpdate) -> User:
     changes = data.model_dump(exclude_unset=True, exclude_none=True)
-    await _ensure_unique(db, phone_number=changes.get("phone_number"), exclude_id=user.id)
+    await ensure_unique(db, phone_number=changes.get("phone_number"), exclude_id=user.id)
     for field, value in changes.items():
         setattr(user, field, value)
     await db.commit()

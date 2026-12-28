@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import ColumnElement, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.clock import as_utc
 from app.core.config import settings
 from app.core.email import EmailMessage, EmailSender
 from app.modules.notifications.models import Notification
@@ -35,10 +36,6 @@ class RunResult:
     failed: int = 0
 
 
-def _aware(value: datetime) -> datetime:
-    return value if value.tzinfo else value.replace(tzinfo=UTC)  # SQLite returns naive
-
-
 def _due(now: datetime) -> ColumnElement[bool]:
     return (
         Notification.email_due_at.is_not(None)
@@ -56,7 +53,7 @@ def _policy(notification: Notification) -> EmailPolicy:
 
 
 def _seen_since(user: User, notification: Notification) -> bool:
-    return user.last_seen_at is not None and _aware(user.last_seen_at) >= _aware(
+    return user.last_seen_at is not None and as_utc(user.last_seen_at) >= as_utc(
         notification.created_at
     )
 
@@ -121,6 +118,7 @@ async def _process_recipient(
         skip = (
             user is None
             or not user.is_active
+            or not user.email_verified
             or (_policy(notification) is EmailPolicy.DELAYED and _seen_since(user, notification))
         )
         if skip:
